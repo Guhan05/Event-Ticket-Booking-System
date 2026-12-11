@@ -2,7 +2,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from app.schemas.user import UserCreate, UserLogin, UserOut, TokenPair
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.repositories.user_repo import UserRepository
 from app.core.security import hash_password, verify_password, create_access_token, create_refresh_token
 from app.core.exceptions import EmailExistsError, InvalidCredentialsError
@@ -15,11 +15,15 @@ class AuthService:
         self.settings = get_settings()
 
     async def register(self, user_data: UserCreate) -> UserOut:
+        # Check if this is the admin bootstrap email
+        is_admin = user_data.email.lower() == self.settings.ADMIN_BOOTSTRAP_EMAIL.lower()
+        
         hashed_password = hash_password(user_data.password)
         user = User(
             email=user_data.email.lower(),
             hashed_password=hash_password(user_data.password),
             full_name=user_data.full_name,
+            role=UserRole.ADMIN if is_admin else UserRole.USER,
         )
         try:
             user = await self.user_repo.create(user)

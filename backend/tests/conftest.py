@@ -8,7 +8,7 @@ os.environ.setdefault("ACCESS_TOKEN_EXPIRE_MINUTES", "15")
 os.environ.setdefault("REFRESH_TOKEN_EXPIRE_DAYS", "7")
 os.environ.setdefault("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
 os.environ.setdefault("CORS_ORIGINS", "http://localhost:5173")
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")  # placeholder
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")  # placeholder, overridden by testcontainers
 
 
 import pytest

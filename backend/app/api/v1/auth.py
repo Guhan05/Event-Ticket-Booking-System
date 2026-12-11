@@ -5,6 +5,7 @@ from app.core.database import get_db
 from app.schemas.user import UserCreate, UserLogin, UserOut, TokenPair
 from app.services.auth_service import AuthService
 from app.repositories.user_repo import UserRepository
+from app.api.deps import get_current_user, require_admin
 
 router = APIRouter()
 
@@ -36,3 +37,15 @@ async def login(
         max_age=60 * 60 * 24 * 7,  # 7 days
     )
     return {"access_token": tokens.access_token, "token_type": "bearer", "expires_in": 900}
+
+
+@router.get("/me", response_model=UserOut)
+async def get_current_user_info(current_user = Depends(get_current_user)):
+    """Get current user profile."""
+    return current_user
+
+
+@router.get("/admin-only", response_model=UserOut)
+async def admin_only_endpoint(current_user = Depends(require_admin)):
+    """Admin-only test endpoint."""
+    return current_user

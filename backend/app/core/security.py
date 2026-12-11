@@ -6,6 +6,7 @@ from jose import jwt, JWTError
 from argon2 import PasswordHasher
 from app.core.config import get_settings
 from app.core.datetime import utc_now
+from app.core.exceptions import TokenExpiredError, TokenInvalidError, RefreshTokenUsedError
 
 settings = get_settings()
 
@@ -74,7 +75,19 @@ def decode_token(token: str, token_type: str = "access") -> dict:
     try:
         payload = jwt.decode(token, secret, algorithms=["HS256"])
         if payload.get("type") != token_type:
-            raise JWTError("Invalid token type")
+            if token_type == "access" and payload.get("type") == "refresh":
+                raise RefreshTokenUsedError()
+            raise TokenInvalidError()
         return payload
+    except jwt.ExpiredSignatureError:
+        raise TokenExpiredError()
     except JWTError as e:
-        raise JWTError(f"Invalid token: {e}")
+        # If decoding with access secret fails, check if it's a refresh token
+        if token_type == "access":
+            try:
+                payload = jwt.decode(token, settings.JWT_REFRESH_SECRET, algorithms=["HS256"])
+                if payload.get("type") == "refresh":
+                    raise RefreshTokenUsedError()
+            except JWTError:
+                pass
+        raise TokenInvalidError()
