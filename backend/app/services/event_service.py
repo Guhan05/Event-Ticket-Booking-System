@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 from decimal import Decimal
+import uuid
 from app.schemas.event import EventCreate, EventUpdate, EventOut, PaginatedEvents
 from app.models.event import Event, EventCategory
 from app.repositories.event_repo import EventRepository
@@ -17,7 +18,7 @@ class EventService:
     def __init__(self, event_repo: EventRepository):
         self.event_repo = event_repo
 
-    async def create_event(self, data: EventCreate) -> EventOut:
+    async def create_event(self, data: EventCreate, created_by: uuid.UUID) -> EventOut:
         # Check if event_code already exists
         existing = await self.event_repo.get_by_code(data.event_code)
         if existing:
@@ -32,6 +33,7 @@ class EventService:
             ticket_price=data.ticket_price,
             total_seats=data.total_seats,
             seats_available=data.total_seats,  # Initially all seats available
+            created_by=created_by,
         )
         
         try:

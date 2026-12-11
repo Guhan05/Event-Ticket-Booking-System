@@ -24,7 +24,7 @@ async def create_event(
     current_user = Depends(require_admin),
 ):
     """Create a new event (admin only)."""
-    return await service.create_event(event_data)
+    return await service.create_event(event_data, current_user.id)
 
 
 @router.get("", response_model=PaginatedEvents)
