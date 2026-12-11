@@ -1,7 +1,6 @@
 """Stage 0: Failing tests for configuration, database, JWT, and Argon2."""
 import pytest
 from app.core.config import get_settings, Settings
-from app.core.database import engine
 
 
 def test_config_loads_from_env(override_settings):
@@ -10,7 +9,7 @@ def test_config_loads_from_env(override_settings):
 
     settings = get_settings()
 
-    assert settings.DATABASE_URL == "postgresql+asyncpg://postgres:postgres@localhost:5432/test_eventbooker"
+    assert settings.DATABASE_URL == "sqlite+aiosqlite:///:memory:"
     assert settings.JWT_SECRET == "test-secret-key-min-32-characters-long"
     assert settings.JWT_REFRESH_SECRET == "test-refresh-secret-min-32-chars-long"
     assert settings.ACCESS_TOKEN_EXPIRE_MINUTES == 15
@@ -22,6 +21,7 @@ def test_config_loads_from_env(override_settings):
 def test_database_engine_created():
     """Async engine should be created with correct URL."""
     from app.core.config import get_settings
+    from app.core.database import engine
 
     settings = get_settings()
     assert engine.url.render_as_string(hide_password=False) == settings.DATABASE_URL

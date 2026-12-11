@@ -5,6 +5,7 @@ from typing import Optional
 from jose import jwt, JWTError
 from argon2 import PasswordHasher
 from app.core.config import get_settings
+from app.core.datetime import utc_now
 
 settings = get_settings()
 
@@ -34,7 +35,7 @@ def create_access_token(
     role: str,
     expires_delta: Optional[timedelta] = None,
 ) -> str:
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
     payload = {
         "sub": subject,
@@ -54,7 +55,7 @@ def create_refresh_token(
     role: str,
     expires_delta: Optional[timedelta] = None,
 ) -> str:
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     expire = now + (expires_delta or timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS))
     payload = {
         "sub": subject,
@@ -77,7 +78,3 @@ def decode_token(token: str, token_type: str = "access") -> dict:
         return payload
     except JWTError as e:
         raise JWTError(f"Invalid token: {e}")
-
-
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)

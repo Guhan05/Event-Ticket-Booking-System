@@ -1,0 +1,38 @@
+"""Auth routes."""
+from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.database import get_db
+from app.schemas.user import UserCreate, UserLogin, UserOut, TokenPair
+from app.services.auth_service import AuthService
+from app.repositories.user_repo import UserRepository
+
+router = APIRouter()
+
+
+def get_auth_service(db: AsyncSession = Depends(get_db)) -> AuthService:
+    return AuthService(UserRepository(db))
+
+
+@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+async def register(user_data: UserCreate, service: AuthService = Depends(get_auth_service)):
+    user = await service.register(user_data)
+    return user
+
+
+@router.post("/login", response_model=None)
+async def login(
+    credentials: UserLogin,
+    response: Response,
+    service: AuthService = Depends(get_auth_service)
+):
+    tokens = await service.login(credentials)
+    # Set refresh token as HttpOnly cookie (optional extension)
+    response.set_cookie(
+        key="refresh_token",
+        value=tokens.refresh_token,
+        httponly=True,
+        secure=True,
+        samesite="strict",
+        max_age=60 * 60 * 24 * 7,  # 7 days
+    )
+    return {"access_token": tokens.access_token, "token_type": "bearer", "expires_in": 900}

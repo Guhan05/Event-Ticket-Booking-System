@@ -1,4 +1,4 @@
-"""Custom exceptions."""
+"""Custom exception classes."""
 from fastapi import HTTPException, status
 
 
@@ -27,14 +27,14 @@ class UnauthorizedError(HTTPException):
         super().__init__(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail, headers={"error_code": code, "WWW-Authenticate": "Bearer"})
 
 
-class EventNotFoundError(NotFoundError):
+class EmailExistsError(ConflictError):
     def __init__(self):
-        super().__init__("Event not found")
+        super().__init__("Email already registered", "EMAIL_EXISTS")
 
 
-class BookingNotFoundError(NotFoundError):
+class InvalidCredentialsError(HTTPException):
     def __init__(self):
-        super().__init__("Booking not found")
+        super().__init__(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials", headers={"error_code": "INVALID_CREDENTIALS", "WWW-Authenticate": "Bearer"})
 
 
 class EventAlreadyStartedError(ConflictError):
@@ -50,16 +50,6 @@ class InsufficientInventoryError(ConflictError):
 class BookingAlreadyCancelledError(ConflictError):
     def __init__(self):
         super().__init__("Booking already cancelled", "BOOKING_ALREADY_CANCELLED")
-
-
-class EmailExistsError(ConflictError):
-    def __init__(self):
-        super().__init__("Email already registered", "EMAIL_EXISTS")
-
-
-class InvalidCredentialsError(UnauthorizedError):
-    def __init__(self):
-        super().__init__("Invalid credentials", "INVALID_CREDENTIALS")
 
 
 class TotalSeatsBelowBookedError(ConflictError):
