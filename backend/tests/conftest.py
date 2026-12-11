@@ -1,70 +1,107 @@
-"""Pytest configuration and fixtures."""
+"""Pytest configuration and fixtures for PostgreSQL via testcontainers."""
 import os
+
+# Set test environment variables at module level BEFORE any imports that use settings
+os.environ.setdefault("JWT_SECRET", "test-secret-key-min-32-characters-long")
+os.environ.setdefault("JWT_REFRESH_SECRET", "test-refresh-secret-min-32-chars-long")
+os.environ.setdefault("ACCESS_TOKEN_EXPIRE_MINUTES", "15")
+os.environ.setdefault("REFRESH_TOKEN_EXPIRE_DAYS", "7")
+os.environ.setdefault("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+os.environ.setdefault("CORS_ORIGINS", "http://localhost:5173")
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")  # placeholder
+
+
 import pytest
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
+from testcontainers.postgres import PostgresContainer
+from alembic.config import Config
+from alembic import command
 from app.models import Base
+from app.main import app
+from app.core.database import get_db
 
 
-def pytest_configure(config):
-    """Set test environment variables before any imports."""
-    test_env = {
-        "DATABASE_URL": "sqlite+aiosqlite:///:memory:",
-        "JWT_SECRET": "test-secret-key-min-32-characters-long",
-        "JWT_REFRESH_SECRET": "test-refresh-secret-min-32-chars-long",
-        "ACCESS_TOKEN_EXPIRE_MINUTES": "15",
-        "REFRESH_TOKEN_EXPIRE_DAYS": "7",
-        "ADMIN_BOOTSTRAP_EMAIL": "admin@example.com",
-        "CORS_ORIGINS": "http://localhost:5173",
-    }
-    for key, value in test_env.items():
-        os.environ.setdefault(key, value)
+# Global Postgres container for session
+_postgres_container = None
 
 
 @pytest.fixture(scope="session")
-def test_engine():
-    """Create test engine with in-memory SQLite."""
+def postgres_container():
+    """Start a PostgreSQL container for the test session."""
+    container = PostgresContainer("postgres:16")
+    container.start()
+    
+    os.environ["DATABASE_URL"] = container.get_connection_url().replace("psycopg2", "asyncpg")
+    
+    yield container
+    
+    container.stop()
+
+
+@pytest.fixture(scope="session")
+def test_engine(postgres_container):
+    """Create async engine for the test database and run migrations."""
     from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy.pool import StaticPool
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    return engine
+    from sqlalchemy.pool import NullPool
+    from alembic.config import Config
+    from alembic import command
+    
+    url = postgres_container.get_connection_url().replace("psycopg2", "asyncpg")
+    os.environ["DATABASE_URL"] = url
+    
+    # Run migrations first
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "head")
+    
+    engine = create_async_engine(url, poolclass=NullPool)
+    yield engine
 
 
-@pytest.fixture(scope="session", autouse=True)
-async def create_tables(test_engine):
-    """Create all tables for testing."""
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    yield
-    await test_engine.dispose()
-
-
-@pytest.fixture
+@pytest.fixture(scope="function")
 async def db_session(test_engine):
-    """Create a test database session."""
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-    async_session = async_sessionmaker(test_engine, expire_on_commit=False, class_=AsyncSession)
-    async with async_session() as session:
-        yield session
+    """Create a test database session with transaction rollback."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncSession
+    from sqlalchemy.pool import NullPool
+    
+    async with test_engine.connect() as conn:
+        # Start a transaction
+        trans = await conn.begin()
+        
+        # Create a session bound to this connection
+        async_session = async_sessionmaker(
+            bind=conn,
+            expire_on_commit=False,
+            class_=AsyncSession,
+            join_transaction_mode="create_savepoint",
+        )
+        
+        async with async_session() as session:
+            yield session
+        
+        # Rollback the transaction to clean up
+        await trans.rollback()
 
 
 @pytest.fixture
 async def client(db_session):
     """Create test client with overridden database dependency."""
     from app.core.database import get_db
-    from app.main import app
+    from httpx import ASGITransport, AsyncClient
 
     async def override_get_db():
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
-    from httpx import AsyncClient
-    async with AsyncClient(app=app, base_url="http://test") as ac:
+    from httpx import ASGITransport, AsyncClient
+    
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test"
+    ) as ac:
         yield ac
+    
     app.dependency_overrides.clear()
 
 

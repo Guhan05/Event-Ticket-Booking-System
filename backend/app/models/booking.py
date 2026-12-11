@@ -28,6 +28,7 @@ class Booking(Base):
                 values_callable=lambda enum_cls: [member.value for member in enum_cls], name="ck_bookings_status"),
         default=BookingStatus.CONFIRMED, nullable=False, index=True
     )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 

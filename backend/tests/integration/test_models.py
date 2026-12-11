@@ -308,3 +308,116 @@ async def test_deleting_event_with_bookings_blocked(db_session):
     await db_session.delete(event)
     with pytest.raises(IntegrityError):
         await db_session.flush()
+
+
+# ===== Part C: cancelled_at tests =====
+
+@pytest.mark.asyncio
+async def test_booking_has_cancelled_at_nullable(db_session):
+    """Booking model should have cancelled_at field that defaults to None."""
+    user = User(
+        email="buyer@example.com",
+        hashed_password="hashed_password",
+        full_name="Buyer",
+        role=UserRole.USER,
+    )
+    db_session.add(user)
+    await db_session.flush()
+
+    organizer = User(
+        email="organizer@example.com",
+        hashed_password="hashed_password",
+        full_name="Organizer",
+        role=UserRole.ADMIN,
+    )
+    db_session.add(organizer)
+    await db_session.flush()
+
+    event = Event(
+        event_code="EVT006",
+        name="Event for Cancel",
+        venue="Venue",
+        category=EventCategory.CONCERT,
+        starts_at=utc_now() + __import__('datetime').timedelta(days=30),
+        ticket_price=50.00,
+        total_seats=100,
+        seats_available=100,
+        created_by=organizer.id,
+    )
+    db_session.add(event)
+    await db_session.flush()
+
+    booking = Booking(
+        user_id=user.id,
+        event_id=event.id,
+        tickets=2,
+        ticket_price_at_booking=50.00,
+        total_price=100.00,
+        status=BookingStatus.CONFIRMED,
+    )
+    db_session.add(booking)
+    await db_session.flush()
+    await db_session.refresh(booking)
+
+    # cancelled_at should exist and default to None
+    assert hasattr(booking, 'cancelled_at')
+    assert booking.cancelled_at is None
+
+
+@pytest.mark.asyncio
+async def test_booking_cancelled_at_can_be_set(db_session):
+    """Booking cancelled_at should be settable when cancelled."""
+    user = User(
+        email="buyer2@example.com",
+        hashed_password="hashed_password",
+        full_name="Buyer2",
+        role=UserRole.USER,
+    )
+    db_session.add(user)
+    await db_session.flush()
+
+    organizer = User(
+        email="organizer2@example.com",
+        hashed_password="hashed_password",
+        full_name="Organizer2",
+        role=UserRole.ADMIN,
+    )
+    db_session.add(organizer)
+    await db_session.flush()
+
+    event = Event(
+        event_code="EVT007",
+        name="Event for Cancel",
+        venue="Venue",
+        category=EventCategory.CONCERT,
+        starts_at=utc_now() + __import__('datetime').timedelta(days=30),
+        ticket_price=50.00,
+        total_seats=100,
+        seats_available=100,
+        created_by=organizer.id,
+    )
+    db_session.add(event)
+    await db_session.flush()
+
+    booking = Booking(
+        user_id=user.id,
+        event_id=event.id,
+        tickets=1,
+        ticket_price_at_booking=50.00,
+        total_price=50.00,
+        status=BookingStatus.CONFIRMED,
+    )
+    db_session.add(booking)
+    await db_session.flush()
+    await db_session.refresh(booking)
+
+    # Set cancelled_at
+    cancel_time = utc_now()
+    booking.cancelled_at = cancel_time
+    booking.status = BookingStatus.CANCELLED
+    await db_session.flush()
+    await db_session.refresh(booking)
+
+    assert booking.cancelled_at is not None
+    assert booking.cancelled_at == cancel_time
+    assert booking.status == BookingStatus.CANCELLED
