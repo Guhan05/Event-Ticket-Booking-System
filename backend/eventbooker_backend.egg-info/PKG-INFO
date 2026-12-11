@@ -1,0 +1,26 @@
+Metadata-Version: 2.4
+Name: eventbooker-backend
+Version: 0.1.0
+Summary: Incubyte Event Ticket Booking System - Backend
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: fastapi>=0.109.0
+Requires-Dist: uvicorn[standard]>=0.27.0
+Requires-Dist: sqlalchemy>=2.0.25
+Requires-Dist: asyncpg>=0.29.0
+Requires-Dist: pydantic>=2.5.3
+Requires-Dist: pydantic-settings>=2.1.0
+Requires-Dist: python-jose[cryptography]>=3.3.0
+Requires-Dist: argon2-cffi>=23.1.0
+Requires-Dist: python-multipart>=0.0.6
+Requires-Dist: email-validator>=2.1.0
+Provides-Extra: dev
+Requires-Dist: pytest>=7.4.4; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.23.3; extra == "dev"
+Requires-Dist: httpx>=0.26.0; extra == "dev"
+Requires-Dist: alembic>=1.13.1; extra == "dev"
+Requires-Dist: testcontainers>=4.6.0; extra == "dev"
+
+# Event Ticket Booking Backend
+
+Backend API for the Incubyte Event Ticket Booking System.

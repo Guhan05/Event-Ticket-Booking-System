@@ -1,0 +1,83 @@
+"""JWT and password hashing utilities."""
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from jose import jwt, JWTError
+from argon2 import PasswordHasher
+from app.core.config import get_settings
+
+settings = get_settings()
+
+ph = PasswordHasher(
+    time_cost=3,
+    memory_cost=65536,
+    parallelism=4,
+    hash_len=32,
+    salt_len=16,
+)
+
+
+def hash_password(password: str) -> str:
+    return ph.hash(password)
+
+
+def verify_password(password: str, hashed: str) -> bool:
+    try:
+        return ph.verify(hashed, password)
+    except Exception:
+        return False
+
+
+def create_access_token(
+    subject: str,
+    email: str,
+    role: str,
+    expires_delta: Optional[timedelta] = None,
+) -> str:
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    payload = {
+        "sub": subject,
+        "email": email,
+        "role": role,
+        "type": "access",
+        "exp": expire,
+        "iat": now,
+        "jti": secrets.token_urlsafe(16),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
+
+
+def create_refresh_token(
+    subject: str,
+    email: str,
+    role: str,
+    expires_delta: Optional[timedelta] = None,
+) -> str:
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta or timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS))
+    payload = {
+        "sub": subject,
+        "email": email,
+        "role": role,
+        "type": "refresh",
+        "exp": expire,
+        "iat": now,
+        "jti": secrets.token_urlsafe(16),
+    }
+    return jwt.encode(payload, settings.JWT_REFRESH_SECRET, algorithm="HS256")
+
+
+def decode_token(token: str, token_type: str = "access") -> dict:
+    secret = settings.JWT_SECRET if token_type == "access" else settings.JWT_REFRESH_SECRET
+    try:
+        payload = jwt.decode(token, secret, algorithms=["HS256"])
+        if payload.get("type") != token_type:
+            raise JWTError("Invalid token type")
+        return payload
+    except JWTError as e:
+        raise JWTError(f"Invalid token: {e}")
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
