@@ -27,5 +27,5 @@ class BookingHistory(Base):
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
     details: Mapped[Optional[dict]] = mapped_column(JSON)
 
-    booking: Mapped["Booking"] = relationship(back_populates="history", lazy="selectin")
-    user: Mapped["User"] = relationship(back_populates="booking_history", lazy="selectin")
+    booking: Mapped["Booking"] = relationship(back_populates="history", lazy="raise")
+    user: Mapped["User"] = relationship(back_populates="booking_history", lazy="raise")

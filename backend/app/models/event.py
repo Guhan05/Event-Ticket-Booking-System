@@ -42,5 +42,5 @@ class Event(Base):
         CheckConstraint("ticket_price >= 0", name="ck_ticket_price_nonneg"),
     )
 
-    creator: Mapped["User"] = relationship(back_populates="created_events", lazy="selectin")
-    bookings: Mapped[list["Booking"]] = relationship(back_populates="event", lazy="selectin")
+    creator: Mapped["User"] = relationship(back_populates="created_events", lazy="raise")
+    bookings: Mapped[list["Booking"]] = relationship(back_populates="event", lazy="raise")

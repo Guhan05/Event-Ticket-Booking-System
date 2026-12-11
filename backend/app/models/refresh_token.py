@@ -19,4 +19,4 @@ class RefreshToken(Base):
     replaced_by_jti: Mapped[Optional[str]] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
-    user: Mapped["User"] = relationship(back_populates="refresh_tokens", lazy="selectin")
+    user: Mapped["User"] = relationship(back_populates="refresh_tokens", lazy="raise")

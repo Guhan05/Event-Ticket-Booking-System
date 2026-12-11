@@ -1,0 +1,90 @@
+"""Events routes."""
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Optional
+from datetime import datetime
+from app.core.database import get_db
+from app.schemas.event import EventCreate, EventUpdate, EventOut, PaginatedEvents
+from app.services.event_service import EventService
+from app.repositories.event_repo import EventRepository
+from app.api.deps import get_current_user, require_admin
+from app.models.event import EventCategory
+
+router = APIRouter()
+
+
+def get_event_service(db: AsyncSession = Depends(get_db)) -> EventService:
+    return EventService(EventRepository(db))
+
+
+@router.post("", response_model=EventOut, status_code=status.HTTP_201_CREATED)
+async def create_event(
+    event_data: EventCreate,
+    service: EventService = Depends(get_event_service),
+    current_user = Depends(require_admin),
+):
+    """Create a new event (admin only)."""
+    return await service.create_event(event_data)
+
+
+@router.get("", response_model=PaginatedEvents)
+async def list_upcoming_events(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    service: EventService = Depends(get_event_service),
+    current_user = Depends(get_current_user),
+):
+    """List upcoming events (any authenticated user)."""
+    return await service.list_upcoming_events(limit=limit, offset=offset)
+
+
+@router.get("/search", response_model=PaginatedEvents)
+async def search_events(
+    name: Optional[str] = None,
+    venue: Optional[str] = None,
+    category: Optional[EventCategory] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    include_past: bool = False,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    service: EventService = Depends(get_event_service),
+    current_user = Depends(get_current_user),
+):
+    """Search events with filters (any authenticated user)."""
+    return await service.search_events(
+        name=name,
+        venue=venue,
+        category=category,
+        date_from=date_from,
+        date_to=date_to,
+        min_price=min_price,
+        max_price=max_price,
+        include_past=include_past,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.put("/{event_id}", response_model=EventOut)
+async def update_event(
+    event_id: str,
+    event_data: EventUpdate,
+    service: EventService = Depends(get_event_service),
+    current_user = Depends(require_admin),
+):
+    """Update an event (admin only)."""
+    return await service.update_event(event_id, event_data)
+
+
+@router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_event(
+    event_id: str,
+    service: EventService = Depends(get_event_service),
+    current_user = Depends(require_admin),
+):
+    """Delete an event (admin only)."""
+    await service.delete_event(event_id)
+    return None

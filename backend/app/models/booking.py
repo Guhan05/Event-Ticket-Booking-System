@@ -38,6 +38,6 @@ class Booking(Base):
         CheckConstraint("total_price >= 0", name="ck_total_price_nonneg"),
     )
 
-    user: Mapped["User"] = relationship(back_populates="bookings", lazy="selectin")
-    event: Mapped["Event"] = relationship(back_populates="bookings", lazy="selectin")
-    history: Mapped[list["BookingHistory"]] = relationship(back_populates="booking", lazy="selectin")
+    user: Mapped["User"] = relationship(back_populates="bookings", lazy="raise")
+    event: Mapped["Event"] = relationship(back_populates="bookings", lazy="raise")
+    history: Mapped[list["BookingHistory"]] = relationship(back_populates="booking", lazy="raise")

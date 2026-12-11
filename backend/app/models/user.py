@@ -28,7 +28,7 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
-    bookings: Mapped[list["Booking"]] = relationship(back_populates="user", lazy="selectin")
-    created_events: Mapped[list["Event"]] = relationship(back_populates="creator", lazy="selectin")
-    booking_history: Mapped[list["BookingHistory"]] = relationship(back_populates="user", lazy="selectin")
-    refresh_tokens: Mapped[list["RefreshToken"]] = relationship(back_populates="user", lazy="selectin", cascade="all, delete-orphan")
+    bookings: Mapped[list["Booking"]] = relationship(back_populates="user", lazy="raise")
+    created_events: Mapped[list["Event"]] = relationship(back_populates="creator", lazy="raise")
+    booking_history: Mapped[list["BookingHistory"]] = relationship(back_populates="user", lazy="raise")
+    refresh_tokens: Mapped[list["RefreshToken"]] = relationship(back_populates="user", lazy="raise", cascade="all, delete-orphan")
