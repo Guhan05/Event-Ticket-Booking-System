@@ -1,0 +1,35 @@
+# Netlify free-tier deployment (alternative to Vercel)
+#
+# Netlify free tier: 100 GB bandwidth/month, 300 build minutes/month,
+# no credit card required for the Starter plan.
+#
+# In the Netlify UI: New site from Git -> pick this repository, then set
+#   Base directory: frontend
+#   Build command:  npm run build
+#   Publish directory: frontend/dist
+# and the environment variable VITE_API_URL to the deployed backend URL.
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = "frontend/dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# Single Page Application: let React Router handle client-side routes.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"

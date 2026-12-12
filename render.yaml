@@ -1,0 +1,47 @@
+# Render Blueprint (free tier)
+#
+#   render.yaml describes the backend web service. The frontend is a static
+#   bundle (see vercel.json / netlify.toml) and the database is a free managed
+#   PostgreSQL account (Neon/Supabase) - Render no longer offers a free
+#   managed PostgreSQL tier.
+#
+# Free tier facts (verify before relying on them - https://render.com/pricing):
+#   * Free web services get 750 instance-hours/month.
+#   * They sleep after 15 minutes without traffic and take ~1 minute to wake.
+#   * No credit card is required to deploy a free web service.
+#
+# Deploy:  Render Dashboard -> New -> Blueprint -> pick this repository, then
+# set the environment variables below as "secret" values in the dashboard
+# (never commit them).
+services:
+  - type: web
+    name: eventbooker-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    region: oregon
+    branch: master
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      # Managed PostgreSQL (Neon free tier example)
+      - key: DATABASE_URL
+        sync: false
+      # Generate with: python -c "import secrets; print(secrets.token_urlsafe(48))"
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "15"
+      - key: REFRESH_TOKEN_EXPIRE_DAYS
+        value: "7"
+      # Registering this email creates the first administrator
+      - key: ADMIN_BOOTSTRAP_EMAIL
+        sync: false
+      # The public URL of the deployed frontend
+      - key: CORS_ORIGINS
+        sync: false
+      - key: PORT
+        value: "8000"
