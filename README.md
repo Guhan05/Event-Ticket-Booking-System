@@ -313,3 +313,28 @@ environment variables each service needs, and the free-tier limitations.
 This project was built with OpenCode using the NVIDIA **Step 5 Preview** model.
 The original session exports are kept in [`prompts/`](prompts/) and summarised
 in [`docs/AI_TRANSPARENCY.md`](docs/AI_TRANSPARENCY.md).
+## Live deployment
+
+| Component | Provider | URL |
+| --------- | -------- | --- |
+| Frontend  | Vercel (Hobby, free) | https://event-ticket-booking-system-dlk2.vercel.app |
+| Backend   | Render (free web service, Docker) | https://eventbooker-api.onrender.com |
+| PostgreSQL| Neon (free plan, direct endpoint) | `ep-flat-rice-bd7440i0.c-8.us-east-2.aws.neon.tech` |
+
+The backend health endpoint returns `{"status":"ok"}` and running
+`alembic upgrade head` at container start-up created the schema on the Neon
+database. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the exact
+environment variables and the steps that were taken.
+
+## Live deployment
+
+| Component | Provider | URL |
+| --------- | -------- | --- |
+| Frontend  | Vercel (Hobby, free) | https://event-ticket-booking-system-dlk2.vercel.app |
+| Backend   | Render (free web service, Docker) | https://eventbooker-api.onrender.com |
+| PostgreSQL| Neon (free plan, direct endpoint) | ep-flat-rice-bd7440i0.c-8.us-east-2.aws.neon.tech |
+
+The backend health endpoint returns {"status":"ok"} and running
+`alembic upgrade head` at container start-up created the schema on the Neon
+database. See docs/DEPLOYMENT.md for the exact environment variables and the
+steps that were taken.
