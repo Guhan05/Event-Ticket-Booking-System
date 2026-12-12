@@ -1,25 +1,25 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
+# Python (backend only - scoped so patterns like lib/ do not exclude
+# frontend/src/lib/, which happened once and broke the production build)
+backend/__pycache__/
+backend/**/*.py[cod]
+backend/**/*$py.class
+backend/**/*.so
+backend/.Python
+backend/build/
+backend/develop-eggs/
+backend/downloads/
+backend/eggs/
+backend/.eggs/
+backend/lib/
+backend/lib64/
+backend/parts/
+backend/sdist/
+backend/var/
+backend/wheels/
+backend/**/*.egg-info/
+backend/**/.installed.cfg
+backend/**/*.egg
+backend/MANIFEST
 
 # Virtual environments
 venv/
@@ -33,7 +33,7 @@ ENV/
 *.swp
 *.swo
 
-# Environment files
+# Environment files (never commit secrets)
 .env
 .env.local
 .env.*.local
@@ -65,5 +65,5 @@ frontend/dist/
 frontend/build/
 frontend/.vite/
 
-# Backend
+# Backend build artifacts
 backend/eventbooker_backend.egg-info/
