@@ -13,6 +13,7 @@ from app.repositories.event_repo import EventRepository
 from app.core.clock import Clock
 from app.core.exceptions import (
     EventAlreadyStartedError, NotFoundError, InsufficientInventoryError,
+    BookingAlreadyCancelledError,
 )
 from app.schemas.booking import BookingCreate, BookingOut
 
@@ -115,3 +116,80 @@ class BookingService:
             raise
 
         return BookingOut.from_booking(booking)
+
+    async def cancel_booking(
+        self, booking_id: str, user_id: uuid.UUID
+    ) -> Optional[BookingOut]:
+        """Cancel a booking and restore seats.
+
+        Rules:
+        - booking must exist (404 if not found)
+        - booking must belong to user_id (403 if not)
+        - booking must not be already cancelled (409 BOOKING_ALREADY_CANCELLED)
+        - event must not have started (409 EVENT_ALREADY_STARTED)
+        - lock booking row first (SELECT ... FOR UPDATE)
+        - set status cancelled, cancelled_at from clock
+        - restore seats with atomic UPDATE (seats_available + tickets)
+        - write BookingHistory row (action cancelled)
+        - all in the request transaction
+        """
+        # Lock the booking row
+        booking = await self.booking_repo.get_for_update(booking_id)
+        if not booking:
+            raise NotFoundError("Booking not found")
+
+        # Ownership check
+        if booking.user_id != user_id:
+            from app.core.exceptions import ForbiddenError
+            raise ForbiddenError("Booking belongs to another user")
+
+        # Already cancelled?
+        if booking.status == BookingStatus.CANCELLED:
+            raise BookingAlreadyCancelledError()
+
+        # Event must not have started
+        event = await self.event_repo.get_by_id(str(booking.event_id))
+        if not event:
+            raise NotFoundError("Event not found")
+        starts_at = event.starts_at
+        if starts_at.tzinfo is None:
+            starts_at = starts_at.replace(tzinfo=timezone.utc)
+        if starts_at <= self._clock.now():
+            raise EventAlreadyStartedError()
+
+        # Cancel the booking
+        booking.status = BookingStatus.CANCELLED
+        booking.cancelled_at = self._clock.now()
+        booking = await self.booking_repo.update(booking)
+
+        # Restore seats with atomic UPDATE
+        from sqlalchemy import text
+        await self.db.execute(
+            text(
+                "UPDATE events SET seats_available = seats_available + :tickets "
+                "WHERE id = :event_id"
+            ),
+            {"tickets": booking.tickets, "event_id": str(booking.event_id)},
+        )
+        await self.db.flush()
+
+        # Write BookingHistory row (action cancelled)
+        from app.models.booking_history import BookingHistory
+        history = BookingHistory(
+            booking_id=booking.id,
+            user_id=user_id,
+            action="cancelled",
+            timestamp=self._clock.now(),
+        )
+        self.db.add(history)
+        await self.db.flush()
+
+        return BookingOut.from_booking(booking)
+
+    async def get_my_bookings(
+        self, user_id: str, limit: int = 20, offset: int = 0
+    ) -> list:
+        return await self.booking_repo.get_by_user(user_id, limit=limit, offset=offset)
+
+    async def count_my_bookings(self, user_id: str) -> int:
+        return await self.booking_repo.count_by_user(user_id)

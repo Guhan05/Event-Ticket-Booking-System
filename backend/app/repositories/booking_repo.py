@@ -17,6 +17,30 @@ class BookingRepository:
         result = await self.db.execute(select(Booking).where(Booking.id == booking_id))
         return result.scalar_one_or_none()
 
+    async def get_for_update(self, booking_id: str) -> Booking | None:
+        result = await self.db.execute(
+            select(Booking).where(Booking.id == booking_id).with_for_update()
+        )
+        return result.scalar_one_or_none()
+
+    async def get_by_user(
+        self, user_id: str, limit: int = 20, offset: int = 0
+    ) -> List[Booking]:
+        result = await self.db.execute(
+            select(Booking)
+            .where(Booking.user_id == user_id)
+            .order_by(Booking.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        return result.scalars().all()
+
+    async def count_by_user(self, user_id: str) -> int:
+        result = await self.db.execute(
+            select(func.count()).select_from(Booking).where(Booking.user_id == user_id)
+        )
+        return result.scalar() or 0
+
     async def get_by_event_and_user(
         self, event_id: str, user_id: str
     ) -> Booking | None:

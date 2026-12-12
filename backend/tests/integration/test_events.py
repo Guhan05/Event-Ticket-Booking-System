@@ -268,16 +268,27 @@ async def test_add_seats_sold_out_becomes_bookable(client):
 
     # Register admin separately
     await client.post("/api/auth/register", json={
-        "email": "admin2@example.com",
+        "email": "admin@example.com",
         "password": "SecurePass123!",
-        "full_name": "Admin2 User"
+        "full_name": "Admin User"
     })
     login_response = await client.post("/api/auth/login", json={
-        "email": "admin2@example.com",
+        "email": "admin@example.com",
         "password": "SecurePass123!"
     })
     admin_headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
 
+    # Create a sold-out event
+    event_data = {
+        "event_code": "EVT005",
+        "name": "Sold Out Event",
+        "venue": "Venue",
+        "category": "concert",
+        "starts_at": (utc_now() + timedelta(days=30)).isoformat(),
+        "ticket_price": "50.00",
+        "total_seats": 5,
+        "seats_available": 0,
+    }
     create_response = await client.post("/api/events", json=event_data, headers=admin_headers)
     event_id = create_response.json()["id"]
 
@@ -289,7 +300,8 @@ async def test_add_seats_sold_out_becomes_bookable(client):
     )
     assert response.status_code == 200
     data = response.json()
-    assert data["seats_available"] == 10
+    assert data["total_seats"] == 15
+    assert data["seats_available"] == 15
 
     # Now bookable again
     response = await client.post(
@@ -303,14 +315,14 @@ async def test_add_seats_sold_out_becomes_bookable(client):
 @pytest.mark.asyncio
 async def test_add_seats_invalid_values(client):
     """Invalid seats values → 422."""
-    # Register admin
+    # Register admin (bootstrap email)
     await client.post("/api/auth/register", json={
-        "email": "admin3@example.com",
+        "email": "admin@example.com",
         "password": "SecurePass123!",
-        "full_name": "Admin3 User"
+        "full_name": "Admin User"
     })
     login_response = await client.post("/api/auth/login", json={
-        "email": "admin3@example.com",
+        "email": "admin@example.com",
         "password": "SecurePass123!"
     })
     access_token = login_response.json()["access_token"]
@@ -375,14 +387,14 @@ async def test_add_seats_normal_user_403(client):
 @pytest.mark.asyncio
 async def test_add_seats_unknown_id(client):
     """Unknown event id → 404."""
-    # Register admin
+    # Register admin (bootstrap email)
     await client.post("/api/auth/register", json={
-        "email": "admin4@example.com",
+        "email": "admin@example.com",
         "password": "SecurePass123!",
-        "full_name": "Admin4 User"
+        "full_name": "Admin User"
     })
     login_response = await client.post("/api/auth/login", json={
-        "email": "admin4@example.com",
+        "email": "admin@example.com",
         "password": "SecurePass123!"
     })
     headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}

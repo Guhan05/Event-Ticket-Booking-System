@@ -6,7 +6,7 @@ from typing import Optional
 from datetime import datetime
 from app.core.database import get_db
 from app.schemas.event import EventCreate, EventUpdate, EventOut, PaginatedEvents
-from app.schemas.booking import BookingCreate, BookingOut
+from app.schemas.booking import BookingCreate, BookingOut, AddSeats
 from app.services.event_service import EventService
 from app.services.booking_service import BookingService
 from app.repositories.event_repo import EventRepository
@@ -116,3 +116,43 @@ async def book_tickets(
         user_id=current_user.id,
     )
     return booking
+
+
+@router.post("/{event_id}/add-seats", response_model=EventOut)
+async def add_seats(
+    event_id: uuid.UUID,
+    seats_data: AddSeats,
+    current_user = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Add seats to an event (admin only)."""
+    from sqlalchemy import text
+    result = await db.execute(
+        text(
+            "UPDATE events SET total_seats = total_seats + :seats, "
+            "seats_available = seats_available + :seats "
+            "WHERE id = :event_id "
+            "RETURNING id, event_code, name, venue, category, starts_at, "
+            "ticket_price, total_seats, seats_available, created_by, "
+            "created_at, updated_at"
+        ),
+        {"seats": seats_data.seats, "event_id": str(event_id)},
+    )
+    row = result.fetchone()
+    if row is None:
+        from app.core.exceptions import NotFoundError
+        raise NotFoundError("Event not found")
+    await db.flush()
+    return EventOut(
+        id=row[0],
+        event_code=row[1],
+        name=row[2],
+        venue=row[3],
+        category=row[4],
+        starts_at=row[5],
+        ticket_price=row[6],
+        total_seats=row[7],
+        seats_available=row[8],
+        is_sold_out=row[8] == 0,
+        has_started=False,
+    )

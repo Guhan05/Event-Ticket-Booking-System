@@ -65,3 +65,17 @@ class PaginatedBooking(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class AddSeats(BaseModel):
+    """Schema for adding seats to an event."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    seats: StrictInt = Field(..., ge=1)
+
+    @field_validator('seats', mode='after')
+    @classmethod
+    def validate_seats_value(cls, v: int) -> int:
+        if v < 1:
+            raise ValueError("seats must be >= 1")
+        return v
