@@ -5,7 +5,6 @@ from sqlalchemy.orm import selectinload, joinedload
 from datetime import datetime
 from typing import Optional, List, Tuple
 from app.models.event import Event, EventCategory
-from app.core.datetime import utc_now
 
 
 class EventRepository:
@@ -43,8 +42,9 @@ class EventRepository:
         self,
         limit: int = 20,
         offset: int = 0,
+        now: datetime | None = None,
     ) -> Tuple[List[Event], int]:
-        now = utc_now()
+        now = now or datetime.now(timezone.utc)
         query = select(Event).where(Event.starts_at > now).order_by(Event.starts_at)
         count_query = select(func.count()).select_from(Event).where(Event.starts_at > now)
         
@@ -68,11 +68,12 @@ class EventRepository:
         include_past: bool = False,
         limit: int = 20,
         offset: int = 0,
+        now: datetime | None = None,
     ) -> Tuple[List[Event], int]:
         filters = []
         
         if not include_past:
-            filters.append(Event.starts_at > utc_now())
+            filters.append(Event.starts_at > (now or datetime.now(timezone.utc)))
         
         if name:
             escaped_name = name.replace('%', r'\%').replace('_', r'\_')

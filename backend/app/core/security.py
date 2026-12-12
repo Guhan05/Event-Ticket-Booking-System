@@ -1,12 +1,12 @@
 """JWT and password hashing utilities."""
+from __future__ import annotations
+
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import jwt, JWTError
 from argon2 import PasswordHasher
 from app.core.config import get_settings
-from app.core.datetime import utc_now
-from app.core.exceptions import TokenExpiredError, TokenInvalidError, RefreshTokenUsedError
 
 settings = get_settings()
 
@@ -30,14 +30,19 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
+def now_utc() -> datetime:
+    """Return current UTC datetime."""
+    return datetime.now(timezone.utc)
+
+
 def create_access_token(
     subject: str,
     email: str,
     role: str,
     expires_delta: Optional[timedelta] = None,
 ) -> str:
-    now = utc_now()
-    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    now = now_utc()
+    expire = now + (expires_delta or timedelta(minutes=get_settings().ACCESS_TOKEN_EXPIRE_MINUTES))
     payload = {
         "sub": subject,
         "email": email,
@@ -56,8 +61,8 @@ def create_refresh_token(
     role: str,
     expires_delta: Optional[timedelta] = None,
 ) -> str:
-    now = utc_now()
-    expire = now + (expires_delta or timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS))
+    now = now_utc()
+    expire = now + (expires_delta or timedelta(days=get_settings().REFRESH_TOKEN_EXPIRE_DAYS))
     payload = {
         "sub": subject,
         "email": email,

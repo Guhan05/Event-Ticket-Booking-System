@@ -11,12 +11,13 @@ from app.core.exceptions import (
     EventCodeExistsError, EventDateTimePastError, EventHasBookingsError,
     TotalSeatsBelowBookedError, NotFoundError, ConflictError
 )
-from app.core.datetime import utc_now
+from app.core.clock import Clock
 
 
 class EventService:
-    def __init__(self, event_repo: EventRepository):
+    def __init__(self, event_repo: EventRepository, clock: Clock):
         self.event_repo = event_repo
+        self._clock = clock
 
     async def create_event(self, data: EventCreate, created_by: uuid.UUID) -> EventOut:
         # Check if event_code already exists
@@ -45,7 +46,8 @@ class EventService:
         return EventOut.from_event(event)
 
     async def list_upcoming_events(self, limit: int = 20, offset: int = 0) -> PaginatedEvents:
-        events, total = await self.event_repo.list_upcoming(limit=limit, offset=offset)
+        now = self._clock.now()
+        events, total = await self.event_repo.list_upcoming(limit=limit, offset=offset, now=now)
         items = [EventOut.from_event(e) for e in events]
         return PaginatedEvents(items=items, total=total, limit=limit, offset=offset)
 
@@ -68,6 +70,7 @@ class EventService:
         if min_price is not None and max_price is not None and min_price > max_price:
             raise ValueError("min_price must be less than or equal to max_price")
         
+        now = self._clock.now()
         events, total = await self.event_repo.search(
             name=name,
             venue=venue,
@@ -79,6 +82,7 @@ class EventService:
             include_past=include_past,
             limit=limit,
             offset=offset,
+            now=now,
         )
         items = [EventOut.from_event(e) for e in events]
         return PaginatedEvents(items=items, total=total, limit=limit, offset=offset)
@@ -95,7 +99,7 @@ class EventService:
                 raise EventCodeExistsError()
         
         # Check starts_at change
-        if data.starts_at and data.starts_at <= utc_now():
+        if data.starts_at and data.starts_at <= self._clock.now():
             raise EventDateTimePastError()
         
         # Check total_seats change
