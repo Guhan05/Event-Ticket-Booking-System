@@ -13,13 +13,18 @@ settings = get_settings()
 # postgresql://user:pass@host/db?sslmode=require
 _SSL_REQUIRE_MODES = {"require", "verify-ca", "verify-full"}
 
+# libpq-only parameters that asyncpg rejects: SCRAM channel binding is always
+# used when the server supports it, so no explicit option is needed.
+_UNSUPPORTED_PARAMS = {"sslmode", "channel_binding"}
+
 
 def build_engine_options(url: str) -> Tuple[str, Dict[str, str]]:
     """Return a driver-ready URL plus asyncpg connect arguments.
 
-    asyncpg does not accept ``sslmode`` as a URL query parameter, so the
-    parameter is translated into ``connect_args={'ssl': 'require'}`` and removed
-    from the URL. Any other query parameters are preserved.
+    asyncpg does not accept ``sslmode`` (or Neon's ``channel_binding``) as URL
+    query parameters, so ``sslmode`` is translated into
+    ``connect_args={'ssl': 'require'}`` and both are removed from the URL. Any
+    other query parameters are preserved.
     """
     parsed = urlparse(url)
     query = parse_qsl(parsed.query, keep_blank_values=True)
@@ -28,11 +33,12 @@ def build_engine_options(url: str) -> Tuple[str, Dict[str, str]]:
     for key, value in query:
         if key == "sslmode":
             ssl_mode = value
+        elif key in _UNSUPPORTED_PARAMS:
+            continue
         else:
             remaining.append((key, value))
 
-    new_query = urlencode(remaining)
-    clean_url = urlunparse(parsed._replace(query=new_query))
+    clean_url = urlunparse(parsed._replace(query=urlencode(remaining)))
 
     connect_args: Dict[str, str] = {}
     if ssl_mode in _SSL_REQUIRE_MODES:

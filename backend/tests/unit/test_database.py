@@ -48,6 +48,26 @@ class TestBuildEngineOptions:
         assert connect_args == {"ssl": "require"}
         assert "sslmode" not in url
 
+    def test_channel_binding_parameter_is_stripped(self):
+        """Neon appends channel_binding=require, which asyncpg does not accept."""
+        url, connect_args = build_engine_options(
+            "postgresql+asyncpg://u:p@ep-x.region.aws.neon.tech/neondb"
+            "?sslmode=require&channel_binding=require"
+        )
+        assert connect_args == {"ssl": "require"}
+        assert "channel_binding" not in url
+        assert url.endswith("/neondb")
+
+    def test_neon_pooler_url_keeps_only_usable_parameters(self):
+        url, connect_args = build_engine_options(
+            "postgresql+asyncpg://u:p@ep-x-pooler.region.aws.neon.tech/neondb"
+            "?sslmode=require&channel_binding=require&application_name=app"
+        )
+        assert connect_args == {"ssl": "require"}
+        assert "application_name=app" in url
+        assert "sslmode" not in url
+        assert "channel_binding" not in url
+
 
 @pytest.mark.parametrize(
     "raw",
