@@ -1,19 +1,20 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react'
-import { createApiClient } from '@/api/client'
-import { APIError } from '@/lib/errors'
-
-export interface User {
-  id: string
-  email: string
-  full_name: string
-  role: 'user' | 'admin'
-  created_at: string
-}
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+} from 'react'
+import { createApiClient, API_BASE_URL, createAuthedApiClient } from '@/api/client'
+import type { User } from '@/types'
 
 export interface AuthContextType {
   token: string | undefined
   user: User | null
   isLoading: boolean
+  isAuthenticated: boolean
+  isAdmin: boolean
   login: (token: string, user: User) => void
   logout: () => void
   fetchUser: () => Promise<void>
@@ -21,6 +22,26 @@ export interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | null>(null)
+
+const TOKEN_KEY = 'token'
+const USER_KEY = 'user'
+
+function readStoredToken(): string | undefined {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY) || undefined
+  } catch {
+    return undefined
+  }
+}
+
+function readStoredUser(): User | null {
+  try {
+    const raw = sessionStorage.getItem(USER_KEY)
+    return raw ? (JSON.parse(raw) as User) : null
+  } catch {
+    return null
+  }
+}
 
 export function useAuth() {
   const ctx = useContext(AuthContext)
@@ -31,31 +52,36 @@ export function useAuth() {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | undefined>(() => {
-    return sessionStorage.getItem('token') || undefined
-  })
-  const [user, setUser] = useState<User | null>(() => {
-    const raw = sessionStorage.getItem('user')
-    return raw ? JSON.parse(raw) : null
-  })
+  const [token, setToken] = useState<string | undefined>(readStoredToken)
+  const [user, setUser] = useState<User | null>(readStoredUser)
   const [isLoading, setIsLoading] = useState(true)
 
-  const api = createApiClient(import.meta.env.VITE_API_URL ?? 'http://localhost:8000', token)
+  // The client is memoised so that identity only changes when the token
+  // changes. A fresh object on every render would re-trigger every data
+  // effect in the app.
+  const api = useMemo(
+    () => (token ? createAuthedApiClient(token) : createApiClient(API_BASE_URL)),
+    [token],
+  )
 
   const login = useCallback((newToken: string, newUser: User) => {
+    sessionStorage.setItem(TOKEN_KEY, newToken)
+    sessionStorage.setItem(USER_KEY, JSON.stringify(newUser))
     setToken(newToken)
     setUser(newUser)
-    sessionStorage.setItem('token', newToken)
-    sessionStorage.setItem('user', JSON.stringify(newUser))
+    setIsLoading(false)
+  }, [])
+
+  const clearSession = useCallback(() => {
+    sessionStorage.removeItem(TOKEN_KEY)
+    sessionStorage.removeItem(USER_KEY)
+    setToken(undefined)
+    setUser(null)
   }, [])
 
   const logout = useCallback(() => {
-    setToken(undefined)
-    setUser(null)
-    sessionStorage.removeItem('token')
-    sessionStorage.removeItem('user')
-    window.location.href = '/login'
-  }, [])
+    clearSession()
+  }, [clearSession])
 
   const fetchUser = useCallback(async () => {
     if (!token) {
@@ -65,35 +91,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await api.get<User>('/api/auth/me')
       setUser(data)
-      sessionStorage.setItem('user', JSON.stringify(data))
-    } catch (err: unknown) {
-      if ((err as APIError).status === 401) {
-        logout()
-      }
-      setUser(null)
+      sessionStorage.setItem(USER_KEY, JSON.stringify(data))
+    } catch {
+      // An invalid/expired token is equivalent to being logged out.
+      clearSession()
     } finally {
       setIsLoading(false)
     }
-  }, [token, api, logout])
+  }, [token, api, clearSession])
 
   useEffect(() => {
-    fetchUser()
+    void fetchUser()
   }, [fetchUser])
 
   useEffect(() => {
-    // Listen for storage changes (e.g., logout in another tab)
+    // Keep multiple tabs in sync when one of them logs out.
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'token' && !e.newValue) {
-        logout()
+      if (e.key === TOKEN_KEY && !e.newValue) {
+        clearSession()
       }
     }
     window.addEventListener('storage', handleStorage)
     return () => window.removeEventListener('storage', handleStorage)
-  }, [logout])
+  }, [clearSession])
 
-  return (
-    <AuthContext.Provider value={{ token, user, isLoading, login, logout, fetchUser, api }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo<AuthContextType>(
+    () => ({
+      token,
+      user,
+      isLoading,
+      isAuthenticated: Boolean(token),
+      isAdmin: user?.role === 'admin',
+      login,
+      logout,
+      fetchUser,
+      api,
+    }),
+    [token, user, isLoading, login, logout, fetchUser, api],
   )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

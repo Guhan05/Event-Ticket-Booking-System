@@ -1,5 +1,9 @@
 import { APIError } from '@/lib/errors'
 
+/** Base URL of the FastAPI backend. Configured via VITE_API_URL. */
+export const API_BASE_URL: string =
+  (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8000'
+
 export interface ApiClient {
   get<T>(path: string): Promise<T>
   post<T>(path: string, body?: unknown): Promise<T>
@@ -7,55 +11,72 @@ export interface ApiClient {
   del(path: string): Promise<void>
 }
 
+export interface ApiErrorBody {
+  error?: { code?: string; message?: string; details?: unknown }
+}
+
+/**
+ * Create a typed JSON API client.
+ *
+ * @param baseUrl Backend origin, e.g. "https://api.example.com".
+ * @param token   Access token sent as `Authorization: Bearer <token>`.
+ */
 export function createApiClient(baseUrl: string, token?: string): ApiClient {
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-  }
+  async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...((options.headers as Record<string, string>) ?? {}),
+    }
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`
+    }
 
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`
-  }
-
-  async function request<T>(
-    path: string,
-    options: RequestInit = {}
-  ): Promise<T> {
-    const res = await fetch(`${baseUrl}${path}`, {
-      ...options,
-      headers: {
-        ...headers,
-        ...options.headers,
-      },
-    })
+    const res = await fetch(`${baseUrl}${path}`, { ...options, headers })
 
     if (!res.ok) {
-      let errorBody: { error?: { code?: string; message?: string; details?: unknown } } = {}
+      let errorBody: ApiErrorBody = {}
       try {
-        errorBody = (await res.json()) as { error?: { code?: string; message?: string } }
+        errorBody = (await res.json()) as ApiErrorBody
       } catch {
-        // ignore parse errors
+        // Non-JSON error body (proxy, HTML page, ...)
       }
-
-      const err: APIError = new Error(errorBody.error?.message || `Request failed with status ${res.status}`)
-      err.status = res.status
-      err.code = errorBody.error?.code
-      err.details = errorBody.error?.details
-      throw err
+      throw new APIError(
+        errorBody.error?.message || `Request failed with status ${res.status}`,
+        res.status,
+        errorBody.error?.code,
+        errorBody.error?.details,
+      )
     }
 
     if (res.status === 204) {
       return undefined as T
     }
 
-    return res.json()
+    return (await res.json()) as T
   }
 
   return {
     get: <T>(path: string) => request<T>(path, { method: 'GET' }),
     post: <T>(path: string, body?: unknown) =>
-      request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
+      request<T>(path, {
+        method: 'POST',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
     put: <T>(path: string, body?: unknown) =>
-      request<T>(path, { method: 'PUT', body: body ? JSON.stringify(body) : undefined }),
+      request<T>(path, {
+        method: 'PUT',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
     del: (path: string) => request(path, { method: 'DELETE' }),
   }
+}
+
+/** Client without an access token (register/login are public endpoints). */
+export function createPublicApiClient(): ApiClient {
+  return createApiClient(API_BASE_URL)
+}
+
+/** Client authenticated with the given access token. */
+export function createAuthedApiClient(token: string): ApiClient {
+  return createApiClient(API_BASE_URL, token)
 }
