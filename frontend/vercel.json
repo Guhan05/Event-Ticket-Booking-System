@@ -9,6 +9,10 @@
       "source": "/api/:path*",
       "destination": "https://eventbooker-api.onrender.com/api/:path*"
     },
+    {
+      "source": "/health",
+      "destination": "https://eventbooker-api.onrender.com/health"
+    },
     { "source": "/((?!assets/).*)", "destination": "/index.html" }
   ],
   "headers": [
