@@ -318,3 +318,301 @@ async def test_two_sequential_bookings(client, db_session, auth_headers):
     result = await db_session.execute(select(Booking).where(Booking.tickets == 2))
     bookings = result.scalars().all()
     assert len(bookings) >= 2
+
+
+@pytest.mark.asyncio
+async def test_bookings_me_own_only(client, db_session, auth_headers):
+    """GET /api/bookings/me returns only the caller's bookings."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
+
+    # Book 2 tickets
+    await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=headers,
+    )
+
+    # Register another user and book
+    await client.post("/api/auth/register", json={
+        "email": "other@example.com",
+        "password": "SecurePass123!",
+        "full_name": "Other User"
+    })
+    login_response = await client.post("/api/auth/login", json={
+        "email": "other@example.com",
+        "password": "SecurePass123!"
+    })
+    other_headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
+    await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=other_headers,
+    )
+
+    # Get my bookings
+    response = await client.get("/api/bookings/me", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] >= 1
+    for item in data["items"]:
+        assert item["user_id"] == str(user_id)
+
+
+@pytest.mark.asyncio
+async def test_bookings_me_cancelled_included(client, db_session, auth_headers):
+    """Cancelled bookings are included in my bookings."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
+
+    # Book tickets
+    book_response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+    booking_id = book_response.json()["id"]
+
+    # Cancel the booking
+    cancel_response = await client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+    assert cancel_response.status_code == 200
+
+    # Get my bookings - cancelled should be included
+    response = await client.get("/api/bookings/me", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    cancelled_found = any(
+        item["id"] == booking_id and item["status"] == "cancelled"
+        for item in data["items"]
+    )
+    assert cancelled_found
+
+
+@pytest.mark.asyncio
+async def test_bookings_me_newest_first(client, db_session, auth_headers):
+    """Bookings are returned newest first."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
+
+    # Book first
+    await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+    # Book second
+    await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+
+    response = await client.get("/api/bookings/me", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    ids = [item["id"] for item in data["items"]]
+    assert ids == sorted(ids, reverse=True)
+
+
+@pytest.mark.asyncio
+async def test_bookings_me_pagination(client, db_session, auth_headers):
+    """Pagination works correctly."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
+
+    # Create multiple bookings
+    for _ in range(5):
+        await client.post(
+            f"/api/events/{event.id}/book",
+            json={"tickets": 1},
+            headers=headers,
+        )
+
+    response = await client.get("/api/bookings/me?limit=2&offset=0", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["items"]) == 2
+    assert data["limit"] == 2
+    assert data["offset"] == 0
+
+
+@pytest.mark.asyncio
+async def test_bookings_me_no_token(client):
+    """No token → 401."""
+    response = await client.get("/api/bookings/me")
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_cancel_success(client, db_session, auth_headers):
+    """POST /api/bookings/{id}/cancel cancels and restores seats."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
+
+    # Book 2 tickets
+    book_response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=headers,
+    )
+    assert book_response.status_code == 201
+    booking_id = book_response.json()["id"]
+    seats_before = event.seats_available
+
+    # Cancel
+    response = await client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["id"] == booking_id
+    assert data["status"] == "cancelled"
+    assert data["cancelled_at"] is not None
+
+    # Verify seats restored
+    await db_session.refresh(event)
+    assert event.seats_available == seats_before + 2
+
+    # Verify BookingHistory row for cancel
+    result = await db_session.execute(
+        select(BookingHistory).where(BookingHistory.booking_id == booking_id)
+    )
+    rows = result.scalars().all()
+    cancel_rows = [r for r in rows if r.action == "cancelled"]
+    assert len(cancel_rows) >= 1
+
+
+@pytest.mark.asyncio
+async def test_cancel_ownership_403(client, db_session, auth_headers):
+    """403 if booking belongs to someone else (even admin)."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
+
+    # Book as user1
+    book_response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+    booking_id = book_response.json()["id"]
+
+    # Register admin and try to cancel user1's booking
+    await client.post("/api/auth/register", json={
+        "email": "admin_cancel@example.com",
+        "password": "SecurePass123!",
+        "full_name": "Admin Cancel User"
+    })
+    login_response = await client.post("/api/auth/login", json={
+        "email": "admin_cancel@example.com",
+        "password": "SecurePass123!"
+    })
+    admin_headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
+
+    response = await client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=admin_headers,
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_cancel_twice_409(client, db_session, auth_headers):
+    """Cancel twice → 409 BOOKING_ALREADY_CANCELLED."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
+
+    # Book
+    book_response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+    booking_id = book_response.json()["id"]
+
+    # Cancel first time
+    response = await client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+    assert response.status_code == 200
+
+    # Cancel second time
+    response = await client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+    assert response.status_code == 409
+    assert "BOOKING_ALREADY_CANCELLED" in response.json()["error"]["code"]
+
+
+@pytest.mark.asyncio
+async def test_cancel_unknown_id_404(client, auth_headers):
+    """Unknown booking id → 404."""
+    headers, _ = auth_headers
+    response = await client.post(
+        "/api/bookings/00000000-0000-0000-0000-000000000000/cancel",
+        headers=headers,
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_cancel_malformed_uuid_422(client, auth_headers):
+    """Malformed UUID → 422."""
+    headers, _ = auth_headers
+    response = await client.post(
+        "/api/bookings/invalid-uuid/cancel",
+        headers=headers,
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_cancel_no_token(client):
+    """No token → 401."""
+    response = await client.post(
+        "/api/bookings/00000000-0000-0000-0000-000000000000/cancel",
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_cancel_frees_seats_for_new_booking(client, db_session, auth_headers):
+    """Cancelling frees seats for a new booking."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id, total_seats=1)
+
+    # Book 1 ticket (fills the event)
+    book_response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+    assert book_response.status_code == 201
+    booking_id = book_response.json()["id"]
+
+    # Try to book another - should fail (0 seats left)
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+    assert response.status_code == 409
+
+    # Cancel the first booking
+    await client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+
+    # Now should be bookable again
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+    assert response.status_code == 201
