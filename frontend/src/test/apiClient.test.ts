@@ -119,6 +119,16 @@ describe('API client', () => {
     })
   })
 
+  it('reports a network/CORS failure with a readable message', async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    const client = createApiClient(baseUrl, 'token')
+
+    await expect(client.get('/test')).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+      message: 'Cannot reach the server. Please check your connection and try again.',
+    })
+  })
+
   it('returns undefined for 204 No Content responses', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     globalThis.fetch = fetchMock

@@ -13,7 +13,8 @@ services:
       test: ["CMD-SHELL", "pg_isready -U postgres -d eventbooker"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+    restart: unless-stopped
 
   backend:
     build:
@@ -22,27 +23,37 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      # Inside the compose network the database is the "postgres" service, so
+      # this URL is fixed on purpose: a host-level DATABASE_URL (localhost) from
+      # a local .env must not be substituted into the container.
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/eventbooker
-      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-min-32-chars}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-your-super-secret-refresh-key-min-32-chars}
+      JWT_SECRET: ${JWT_SECRET:-local-development-jwt-secret-change-me-32}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-local-development-refresh-secret-32}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-admin@example.com}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      # Always allow the origins the compose stack serves the frontend on, and
+      # append anything the user configured. Without this, a host-level .env
+      # (CORS_ORIGINS=http://localhost:5173) would silently override the
+      # container's own frontend origin.
+      CORS_ORIGINS: ${CORS_ORIGINS:+${CORS_ORIGINS},}http://localhost:5173,http://localhost:4173,http://localhost:8080
       PORT: 8000
     ports:
       - "8000:8000"
+    restart: unless-stopped
 
   frontend:
     build:
-      context: ../frontend
+      # The compose file lives in the repository root, next to ./frontend.
+      context: ./frontend
       args:
-        VITE_API_URL: http://localhost:8000
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     depends_on:
       backend:
         condition: service_started
     ports:
-      - "80:80"
+      - "8080:80"
+    restart: unless-stopped
 
 volumes:
   postgres_data:

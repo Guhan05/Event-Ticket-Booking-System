@@ -31,7 +31,17 @@ export function createApiClient(baseUrl: string, token?: string): ApiClient {
       headers['Authorization'] = `Bearer ${token}`
     }
 
-    const res = await fetch(`${baseUrl}${path}`, { ...options, headers })
+    let res: Response
+    try {
+      res = await fetch(`${baseUrl}${path}`, { ...options, headers })
+    } catch {
+      // Network failure, DNS failure or a blocked (CORS) request.
+      throw new APIError(
+        'Cannot reach the server. Please check your connection and try again.',
+        undefined,
+        'NETWORK_ERROR',
+      )
+    }
 
     if (!res.ok) {
       let errorBody: ApiErrorBody = {}
