@@ -7,9 +7,10 @@ import uuid
 from app.schemas.event import EventCreate, EventUpdate, EventOut, PaginatedEvents
 from app.models.event import Event, EventCategory
 from app.repositories.event_repo import EventRepository
+from app.core.datetime import ensure_utc
 from app.core.exceptions import (
     EventCodeExistsError, EventDateTimePastError, EventHasBookingsError,
-    TotalSeatsBelowBookedError, NotFoundError, ConflictError
+    TotalSeatsBelowBookedError, NotFoundError, ConflictError, ValidationError
 )
 from app.core.clock import Clock
 
@@ -45,11 +46,22 @@ class EventService:
         
         return EventOut.from_event(event)
 
-    async def list_upcoming_events(self, limit: int = 20, offset: int = 0) -> PaginatedEvents:
+    async def list_upcoming_events(
+        self, limit: int = 20, offset: int = 0, sort: str = "starts_at_asc"
+    ) -> PaginatedEvents:
         now = self._clock.now()
-        events, total = await self.event_repo.list_upcoming(limit=limit, offset=offset, now=now)
-        items = [EventOut.from_event(e) for e in events]
+        events, total = await self.event_repo.list_upcoming(
+            limit=limit, offset=offset, now=now, sort=sort
+        )
+        items = [EventOut.from_event(e, now=now) for e in events]
         return PaginatedEvents(items=items, total=total, limit=limit, offset=offset)
+
+    async def get_event(self, event_id: str) -> EventOut:
+        """Return a single event by id (404 if it does not exist)."""
+        event = await self.event_repo.get_by_id(event_id)
+        if not event:
+            raise NotFoundError("Event not found")
+        return EventOut.from_event(event, now=self._clock.now())
 
     async def search_events(
         self,
@@ -63,13 +75,14 @@ class EventService:
         include_past: bool = False,
         limit: int = 20,
         offset: int = 0,
+        sort: str = "starts_at_asc",
     ) -> PaginatedEvents:
-        # Validate filters
-        if date_from and date_to and date_from > date_to:
-            raise ValueError("date_from must be before date_to")
+        # Validate filters (client errors -> 422, never a 500)
+        if date_from and date_to and ensure_utc(date_from) > ensure_utc(date_to):
+            raise ValidationError("date_from must be before date_to")
         if min_price is not None and max_price is not None and min_price > max_price:
-            raise ValueError("min_price must be less than or equal to max_price")
-        
+            raise ValidationError("min_price must be less than or equal to max_price")
+
         now = self._clock.now()
         events, total = await self.event_repo.search(
             name=name,
@@ -83,8 +96,9 @@ class EventService:
             limit=limit,
             offset=offset,
             now=now,
+            sort=sort,
         )
-        items = [EventOut.from_event(e) for e in events]
+        items = [EventOut.from_event(e, now=now) for e in events]
         return PaginatedEvents(items=items, total=total, limit=limit, offset=offset)
 
     async def update_event(self, event_id: str, data: EventUpdate) -> EventOut:
@@ -99,7 +113,7 @@ class EventService:
                 raise EventCodeExistsError()
         
         # Check starts_at change
-        if data.starts_at and data.starts_at <= self._clock.now():
+        if data.starts_at and ensure_utc(data.starts_at) <= ensure_utc(self._clock.now()):
             raise EventDateTimePastError()
         
         # Check total_seats change
@@ -128,7 +142,7 @@ class EventService:
             event.ticket_price = data.ticket_price
         
         event = await self.event_repo.update(event)
-        return EventOut.from_event(event)
+        return EventOut.from_event(event, now=self._clock.now())
 
     async def delete_event(self, event_id: str) -> None:
         event = await self.event_repo.get_by_id(event_id)

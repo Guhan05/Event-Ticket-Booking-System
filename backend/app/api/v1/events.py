@@ -2,20 +2,29 @@
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
-from typing import Optional
+from typing import Optional, Literal
 from datetime import datetime
 from app.core.database import get_db
 from app.schemas.event import EventCreate, EventUpdate, EventOut, PaginatedEvents
 from app.schemas.booking import BookingCreate, BookingOut, AddSeats
 from app.services.event_service import EventService
 from app.services.booking_service import BookingService
-from app.repositories.event_repo import EventRepository
+from app.repositories.event_repo import EventRepository, SORT_KEYS
 from app.repositories.booking_repo import BookingRepository
-from app.core.clock import Clock
+from app.core.clock import Clock, get_clock
 from app.api.deps import get_clock, get_current_user, require_admin
 from app.models.event import EventCategory
 
 router = APIRouter()
+
+EventSort = Literal[
+    "starts_at_asc",
+    "starts_at_desc",
+    "price_asc",
+    "price_desc",
+    "name_asc",
+    "name_desc",
+]
 
 
 def get_event_service(db: AsyncSession = Depends(get_db), clock: Clock = Depends(get_clock)) -> EventService:
@@ -36,11 +45,12 @@ async def create_event(
 async def list_upcoming_events(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    sort: EventSort = "starts_at_asc",
     service: EventService = Depends(get_event_service),
     current_user = Depends(get_current_user),
 ):
     """List upcoming events (any authenticated user)."""
-    return await service.list_upcoming_events(limit=limit, offset=offset)
+    return await service.list_upcoming_events(limit=limit, offset=offset, sort=sort)
 
 
 @router.get("/search", response_model=PaginatedEvents)
@@ -53,6 +63,7 @@ async def search_events(
     min_price: Optional[float] = None,
     max_price: Optional[float] = None,
     include_past: bool = False,
+    sort: EventSort = "starts_at_asc",
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     service: EventService = Depends(get_event_service),
@@ -70,7 +81,18 @@ async def search_events(
         include_past=include_past,
         limit=limit,
         offset=offset,
+        sort=sort,
     )
+
+
+@router.get("/{event_id}", response_model=EventOut)
+async def get_event(
+    event_id: uuid.UUID,
+    service: EventService = Depends(get_event_service),
+    current_user = Depends(get_current_user),
+):
+    """Get a single event by id (any authenticated user)."""
+    return await service.get_event(str(event_id))
 
 
 @router.put("/{event_id}", response_model=EventOut)
@@ -124,6 +146,7 @@ async def add_seats(
     seats_data: AddSeats,
     current_user = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
+    clock: Clock = Depends(get_clock),
 ):
     """Add seats to an event (admin only)."""
     from sqlalchemy import text
@@ -154,5 +177,5 @@ async def add_seats(
         total_seats=row[7],
         seats_available=row[8],
         is_sold_out=row[8] == 0,
-        has_started=False,
+        has_started=row[5] <= clock.now(),
     )

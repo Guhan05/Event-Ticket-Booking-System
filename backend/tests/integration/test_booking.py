@@ -625,3 +625,97 @@ async def test_cancel_frees_seats_for_new_booking(client, db_session, auth_heade
         headers=headers,
     )
     assert response.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_bookings_me_includes_event_details_and_can_cancel(client, db_session, auth_headers):
+    """GET /api/bookings/me includes a summary of the booked event plus can_cancel."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id, event_code="BOOKDETAIL1")
+
+    book_response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=headers,
+    )
+    assert book_response.status_code == 201
+    booking_id = book_response.json()["id"]
+
+    response = await client.get("/api/bookings/me", headers=headers)
+    assert response.status_code == 200
+    items = response.json()["items"]
+    item = next(i for i in items if i["id"] == booking_id)
+
+    # Event summary the frontend needs to render "My bookings".
+    assert item["event"]["id"] == str(event.id)
+    assert item["event"]["name"] == event.name
+    assert item["event"]["venue"] == event.venue
+    assert item["event"]["starts_at"] is not None
+    assert item["event"]["has_started"] is False
+
+    # Cancellation flag the frontend uses to enable/disable the cancel button.
+    assert item["can_cancel"] is True
+
+
+@pytest.mark.asyncio
+async def test_bookings_me_can_cancel_false_when_event_started(client, db_session, auth_headers):
+    """can_cancel is False once the event has started (cancellation is refused)."""
+    from app.core.datetime import utc_now
+    from app.models.booking import Booking, BookingStatus
+
+    headers, user_id = auth_headers
+    past_event = Event(
+        event_code="PASTCANCEL1",
+        name="Past Event",
+        venue="Venue",
+        category="concert",
+        starts_at=utc_now() - timedelta(days=2),
+        ticket_price=Decimal("20.00"),
+        total_seats=10,
+        seats_available=8,
+        created_by=user_id,
+    )
+    db_session.add(past_event)
+    await db_session.flush()
+
+    booking = Booking(
+        event_id=past_event.id,
+        user_id=user_id,
+        tickets=2,
+        ticket_price_at_booking=past_event.ticket_price,
+        total_price=past_event.ticket_price * 2,
+        status=BookingStatus.CONFIRMED,
+    )
+    db_session.add(booking)
+    await db_session.flush()
+
+    response = await client.get("/api/bookings/me", headers=headers)
+    assert response.status_code == 200
+    item = next(i for i in response.json()["items"] if i["id"] == str(booking.id))
+
+    assert item["can_cancel"] is False
+    assert item["event"]["has_started"] is True
+
+
+@pytest.mark.asyncio
+async def test_cancel_response_includes_event_details(client, db_session, auth_headers):
+    """The cancel response also carries the event summary."""
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id, event_code="CANCELDETAIL1")
+
+    book_response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=headers,
+    )
+    booking_id = book_response.json()["id"]
+
+    response = await client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "cancelled"
+    assert data["event"]["name"] == event.name
+    assert data["can_cancel"] is False

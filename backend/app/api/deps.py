@@ -1,19 +1,15 @@
 """FastAPI dependencies for authentication and authorization."""
 from typing import Annotated
-from fastapi import Depends, HTTPException, status, Header
+from fastapi import Depends, Header
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from jose import jwt, JWTError
 from app.core.database import get_db
-from app.core.config import get_settings
-from app.core.security import decode_token
 from app.core.clock import get_clock
+from app.core.security import decode_token
 from app.core.exceptions import (
-    UnauthorizedError, ForbiddenError, AdminRequiredError,
+    UnauthorizedError, AdminRequiredError,
     TokenExpiredError, TokenInvalidError, RefreshTokenUsedError
 )
 from app.models.user import User
-from sqlalchemy.ext.asyncio import AsyncSession
 
 
 async def get_current_user(

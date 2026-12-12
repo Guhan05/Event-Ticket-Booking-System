@@ -4,7 +4,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, joinedload
 from datetime import datetime
 from typing import Optional, List, Tuple
+from app.core.datetime import ensure_utc, utc_now
 from app.models.event import Event, EventCategory
+
+
+# Supported sort keys for the event search endpoint.
+SORT_KEYS = {
+    "starts_at_asc": Event.starts_at.asc(),
+    "starts_at_desc": Event.starts_at.desc(),
+    "price_asc": Event.ticket_price.asc(),
+    "price_desc": Event.ticket_price.desc(),
+    "name_asc": Event.name.asc(),
+    "name_desc": Event.name.desc(),
+}
+
+DEFAULT_SORT = "starts_at_asc"
 
 
 class EventRepository:
@@ -43,17 +57,19 @@ class EventRepository:
         limit: int = 20,
         offset: int = 0,
         now: datetime | None = None,
+        sort: str = DEFAULT_SORT,
     ) -> Tuple[List[Event], int]:
-        now = now or datetime.now(timezone.utc)
-        query = select(Event).where(Event.starts_at > now).order_by(Event.starts_at)
+        now = ensure_utc(now) if now else utc_now()
+        order_by = SORT_KEYS.get(sort, SORT_KEYS[DEFAULT_SORT])
+        query = select(Event).where(Event.starts_at > now).order_by(order_by)
         count_query = select(func.count()).select_from(Event).where(Event.starts_at > now)
-        
+
         result = await self.db.execute(query.offset(offset).limit(limit))
         events = result.scalars().all()
-        
+
         total = await self.db.execute(count_query)
         total_count = total.scalar() or 0
-        
+
         return list(events), total_count
 
     async def search(
@@ -69,36 +85,39 @@ class EventRepository:
         limit: int = 20,
         offset: int = 0,
         now: datetime | None = None,
+        sort: str = DEFAULT_SORT,
     ) -> Tuple[List[Event], int]:
         filters = []
-        
+
+        now = ensure_utc(now) if now else utc_now()
         if not include_past:
-            filters.append(Event.starts_at > (now or datetime.now(timezone.utc)))
-        
+            filters.append(Event.starts_at > now)
+
         if name:
             escaped_name = name.replace('%', r'\%').replace('_', r'\_')
             filters.append(Event.name.ilike(f"%{escaped_name}%"))
-        
+
         if venue:
             escaped_venue = venue.replace('%', r'\%').replace('_', r'\_')
             filters.append(Event.venue.ilike(f"%{escaped_venue}%"))
-        
+
         if category:
             filters.append(Event.category == category)
-        
+
         if date_from:
-            filters.append(Event.starts_at >= date_from)
-        
+            filters.append(Event.starts_at >= ensure_utc(date_from))
+
         if date_to:
-            filters.append(Event.starts_at < date_to)
-        
+            filters.append(Event.starts_at < ensure_utc(date_to))
+
         if min_price is not None:
             filters.append(Event.ticket_price >= min_price)
-        
+
         if max_price is not None:
             filters.append(Event.ticket_price <= max_price)
-        
-        query = select(Event).where(and_(*filters)).order_by(Event.starts_at)
+
+        order_by = SORT_KEYS.get(sort, SORT_KEYS[DEFAULT_SORT])
+        query = select(Event).where(and_(*filters)).order_by(order_by)
         count_query = select(func.count()).select_from(Event).where(and_(*filters))
         
         result = await self.db.execute(query.offset(offset).limit(limit))

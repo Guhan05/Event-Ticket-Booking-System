@@ -11,6 +11,7 @@ from app.models.booking import Booking, BookingStatus
 from app.repositories.booking_repo import BookingRepository
 from app.repositories.event_repo import EventRepository
 from app.core.clock import Clock
+from app.core.datetime import ensure_utc
 from app.core.exceptions import (
     EventAlreadyStartedError, NotFoundError, InsufficientInventoryError,
     BookingAlreadyCancelledError,
@@ -53,10 +54,8 @@ class BookingService:
             raise NotFoundError("Event not found")
 
         # Event must not have started
-        starts_at = event.starts_at
-        if starts_at.tzinfo is None:
-            starts_at = starts_at.replace(tzinfo=timezone.utc)
-        if starts_at <= self._clock.now():
+        starts_at = ensure_utc(event.starts_at)
+        if starts_at <= ensure_utc(self._clock.now()):
             raise EventAlreadyStartedError()
 
         # Atomic inventory decrement using UPDATE ... RETURNING
@@ -115,7 +114,7 @@ class BookingService:
             await self.db.flush()
             raise
 
-        return BookingOut.from_booking(booking)
+        return BookingOut.from_booking(booking, event=event, now=self._clock.now())
 
     async def cancel_booking(
         self, booking_id: str, user_id: uuid.UUID
@@ -151,10 +150,8 @@ class BookingService:
         event = await self.event_repo.get_by_id(str(booking.event_id))
         if not event:
             raise NotFoundError("Event not found")
-        starts_at = event.starts_at
-        if starts_at.tzinfo is None:
-            starts_at = starts_at.replace(tzinfo=timezone.utc)
-        if starts_at <= self._clock.now():
+        starts_at = ensure_utc(event.starts_at)
+        if starts_at <= ensure_utc(self._clock.now()):
             raise EventAlreadyStartedError()
 
         # Cancel the booking
@@ -184,12 +181,27 @@ class BookingService:
         self.db.add(history)
         await self.db.flush()
 
-        return BookingOut.from_booking(booking)
+        return BookingOut.from_booking(booking, event=event, now=self._clock.now())
 
     async def get_my_bookings(
         self, user_id: str, limit: int = 20, offset: int = 0
     ) -> list:
         return await self.booking_repo.get_by_user(user_id, limit=limit, offset=offset)
+
+    async def get_my_bookings_out(
+        self, user_id: str, limit: int = 20, offset: int = 0
+    ) -> list:
+        """My bookings serialised with event summary and can_cancel flag."""
+        now = ensure_utc(self._clock.now())
+        bookings = await self.booking_repo.get_by_user(user_id, limit=limit, offset=offset)
+        return [
+            BookingOut.from_booking(
+                booking,
+                event=getattr(booking, "event", None),
+                now=now,
+            )
+            for booking in bookings
+        ]
 
     async def count_my_bookings(self, user_id: str) -> int:
         return await self.booking_repo.count_by_user(user_id)

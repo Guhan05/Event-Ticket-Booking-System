@@ -9,6 +9,41 @@ from decimal import Decimal
 import uuid
 
 from app.models.booking import BookingStatus
+from app.models.event import EventCategory
+from app.core.datetime import ensure_utc, utc_now
+
+
+class EventSummary(BaseModel):
+    """Minimal event information attached to a booking."""
+
+    id: uuid.UUID
+    event_code: str
+    name: str
+    venue: str
+    category: EventCategory
+    starts_at: datetime
+    ticket_price: Decimal
+    total_seats: int
+    seats_available: int
+    is_sold_out: bool
+    has_started: bool
+
+    @classmethod
+    def from_event(cls, event, now: datetime | None = None) -> "EventSummary":
+        now = ensure_utc(now) if now else utc_now()
+        return cls(
+            id=event.id,
+            event_code=event.event_code,
+            name=event.name,
+            venue=event.venue,
+            category=event.category,
+            starts_at=event.starts_at,
+            ticket_price=event.ticket_price,
+            total_seats=event.total_seats,
+            seats_available=event.seats_available,
+            is_sold_out=event.seats_available == 0,
+            has_started=ensure_utc(event.starts_at) <= now,
+        )
 
 
 class BookingCreate(BaseModel):
@@ -42,9 +77,25 @@ class BookingOut(BaseModel):
     cancelled_at: Optional[datetime]
     created_at: datetime
     updated_at: datetime
+    event: Optional[EventSummary] = None
+    can_cancel: bool = False
 
     @classmethod
-    def from_booking(cls, booking) -> "BookingOut":
+    def from_booking(
+        cls,
+        booking,
+        event=None,
+        now: datetime | None = None,
+    ) -> "BookingOut":
+        now = ensure_utc(now) if now else utc_now()
+        status = booking.status.value if hasattr(booking.status, "value") else str(booking.status)
+        if event is None:
+            event = getattr(booking, "event", None)
+        can_cancel = (
+            status == BookingStatus.CONFIRMED.value
+            and event is not None
+            and ensure_utc(event.starts_at) > now
+        )
         return cls(
             id=booking.id,
             event_id=booking.event_id,
@@ -53,10 +104,12 @@ class BookingOut(BaseModel):
             ticket_price_at_booking=booking.ticket_price_at_booking,
             total_price=booking.total_price,
             booking_time=booking.booking_time,
-            status=booking.status.value,
+            status=status,
             cancelled_at=booking.cancelled_at,
             created_at=booking.created_at,
             updated_at=booking.updated_at,
+            event=EventSummary.from_event(event, now=now) if event is not None else None,
+            can_cancel=can_cancel,
         )
 
 

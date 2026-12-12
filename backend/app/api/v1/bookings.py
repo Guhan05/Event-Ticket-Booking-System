@@ -34,15 +34,17 @@ async def get_my_bookings(
     current_user = Depends(get_current_user),
 ):
     """Get the current user's bookings, newest first, paginated."""
-    bookings = await service.get_my_bookings(
-        str(current_user.id), limit=limit or 20, offset=offset or 0
+    limit = limit or 20
+    offset = offset or 0
+    items = await service.get_my_bookings_out(
+        str(current_user.id), limit=limit, offset=offset
     )
     total = await service.count_my_bookings(str(current_user.id))
     return PaginatedBooking(
-        items=[BookingOut.from_booking(b) for b in bookings],
+        items=items,
         total=total,
-        limit=limit or 20,
-        offset=offset or 0,
+        limit=limit,
+        offset=offset,
     )
 
 

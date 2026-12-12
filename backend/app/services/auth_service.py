@@ -27,7 +27,7 @@ class AuthService:
         )
         try:
             user = await self.user_repo.create(user)
-        except Exception:
+        except IntegrityError:
             raise EmailExistsError()
         return UserOut.model_validate(user)
 

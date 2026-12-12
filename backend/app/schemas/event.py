@@ -6,6 +6,7 @@ from decimal import Decimal
 import uuid
 import re
 from app.models.event import EventCategory
+from app.core.datetime import ensure_utc, utc_now
 from app.core.exceptions import EventDateTimePastError
 
 
@@ -28,7 +29,8 @@ class EventCreate(BaseModel):
     @field_validator('starts_at')
     @classmethod
     def validate_starts_at_future(cls, v: datetime) -> datetime:
-        if v <= datetime.now(timezone.utc):
+        v = ensure_utc(v)
+        if v <= utc_now():
             raise EventDateTimePastError()
         return v
 
@@ -52,8 +54,10 @@ class EventUpdate(BaseModel):
     @field_validator('starts_at')
     @classmethod
     def validate_starts_at_future(cls, v: Optional[datetime]) -> Optional[datetime]:
-        if v is not None and v <= datetime.now(timezone.utc):
-            raise EventDateTimePastError()
+        if v is not None:
+            v = ensure_utc(v)
+            if v <= utc_now():
+                raise EventDateTimePastError()
         return v
 
 
@@ -73,8 +77,8 @@ class EventOut(BaseModel):
     has_started: bool
     
     @classmethod
-    def from_event(cls, event) -> "EventOut":
-        now = datetime.now(timezone.utc)
+    def from_event(cls, event, now: datetime | None = None) -> "EventOut":
+        now = ensure_utc(now) if now else utc_now()
         return cls(
             id=event.id,
             event_code=event.event_code,
