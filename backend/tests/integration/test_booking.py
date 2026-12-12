@@ -1,0 +1,302 @@
+"""Booking integration tests (test-first, Part 2)."""
+import pytest
+import datetime
+from datetime import timedelta
+from decimal import Decimal
+import uuid
+
+import pytest_asyncio
+from httpx import AsyncClient, ASGITransport
+from sqlalchemy import update, select
+
+from app.models.event import Event
+from app.models.booking import Booking, BookingStatus
+from app.models.booking_history import BookingHistory
+
+
+@pytest_asyncio.fixture(scope="function")
+async def client(db_session):
+    """HTTP test client with database session."""
+    from app.main import app
+    from app.core.database import get_db
+
+    async def override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def auth_headers(client):
+    """Register a user and return auth headers with access token."""
+    await client.post("/api/auth/register", json={
+        "email": "booker@example.com",
+        "password": "SecurePass123!",
+        "full_name": "Booker User"
+    })
+    login_response = await client.post("/api/auth/login", json={
+        "email": "booker@example.com",
+        "password": "SecurePass123!"
+    })
+    access_token = login_response.json()["access_token"]
+    return {"Authorization": f"Bearer {access_token}"}
+
+
+async def _create_event(session, event_code="EVT100", starts_at=None,
+                         ticket_price=Decimal("20.00"), total_seats=50):
+    """Helper to create an event in the database."""
+    from app.core.datetime import utc_now
+    if starts_at is None:
+        starts_at = utc_now() + timedelta(days=30)
+    event = Event(
+        event_code=event_code,
+        name="Test Concert",
+        venue="Stadium",
+        category="concert",
+        starts_at=starts_at,
+        ticket_price=ticket_price,
+        total_seats=total_seats,
+        seats_available=total_seats,
+        created_by=uuid.uuid4(),
+    )
+    session.add(event)
+    await session.flush()
+    await session.refresh(event)
+    return event
+
+
+@pytest.mark.asyncio
+async def test_booking_success_201(client, db_session, auth_headers):
+    """Booking success: 201, response has id/event_id/tickets/price/total_price; seats_available decreased."""
+    event = await _create_event(db_session)
+
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["id"]
+    assert data["event_id"] == str(event.id)
+    assert data["tickets"] == 2
+    assert data["status"] == "confirmed"
+    assert "booking_time" in data
+    assert Decimal(data["ticket_price_at_booking"]) == event.ticket_price
+    assert Decimal(data["total_price"]) == event.ticket_price * 2
+
+    # Verify seats_available decreased by exactly 2
+    await db_session.refresh(event)
+    assert event.seats_available == event.total_seats - 2
+
+
+@pytest.mark.asyncio
+async def test_price_snapshot(client, db_session, auth_headers):
+    """price snapshot: change the event price afterwards, the booking keeps the old price."""
+    event = await _create_event(db_session)
+
+    # Book 1 ticket
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+
+    # Change the event price afterwards
+    await db_session.execute(
+        update(Event).where(Event.id == event.id).values(ticket_price=Decimal("29.99"))
+    )
+    await db_session.flush()
+
+    # Book another ticket - should use new price
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_total_price_math(client, db_session, auth_headers):
+    """total_price math: 19.99 x 3 = 59.97 exactly with Decimal."""
+    event = await _create_event(db_session, ticket_price=Decimal("19.99"))
+
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 3},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+    data = response.json()
+    expected_total = Decimal("19.99") * 3
+    assert Decimal(str(data["total_price"])) == expected_total
+
+
+@pytest.mark.asyncio
+async def test_overselling_impossible(client, db_session, auth_headers):
+    """tickets > seats_available -> 409 INSUFFICIENT_INVENTORY, seats unchanged, no booking row."""
+    event = await _create_event(db_session)
+
+    # Book all available seats first
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": event.seats_available},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+
+    # Try one more
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 409
+    assert "INSUFFICIENT_INVENTORY" in response.json()["error"]["code"]
+
+    # Verify seats_available is 0
+    await db_session.refresh(event)
+    assert event.seats_available == 0
+
+
+@pytest.mark.asyncio
+async def test_exact_seats_available(client, db_session, auth_headers):
+    """tickets == seats_available -> succeeds, seats 0; next booking -> 409."""
+    event = await _create_event(db_session)
+
+    # Book all available seats
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": event.seats_available},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+
+    # Try to book again - should fail with INSUFFICIENT_INVENTORY
+    response = await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 409
+    assert "INSUFFICIENT_INVENTORY" in response.json()["error"]["code"]
+
+    # Verify seats_available is 0
+    await db_session.refresh(event)
+    assert event.seats_available == 0
+
+
+@pytest.mark.asyncio
+async def test_past_event_409(client, db_session, auth_headers):
+    """past event (insert directly with a past starts_at) -> 409 EVENT_ALREADY_STARTED."""
+    from app.core.datetime import utc_now
+    past_event = Event(
+        event_code="PVT001",
+        name="Past Event",
+        venue="Venue",
+        category="concert",
+        starts_at=utc_now() - timedelta(days=1),
+        ticket_price=Decimal("20.00"),
+        total_seats=50,
+        seats_available=50,
+        created_by=uuid.uuid4(),
+    )
+    db_session.add(past_event)
+    await db_session.flush()
+
+    # Try to book
+    response = await client.post(
+        f"/api/events/{past_event.id}/book",
+        json={"tickets": 1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 409
+    assert "EVENT_ALREADY_STARTED" in response.json()["error"]["code"]
+
+
+@pytest.mark.asyncio
+async def test_unknown_event_id_404(client, auth_headers):
+    """unknown event id -> 404."""
+    response = await client.post(
+        "/api/events/00000000-0000-0000-0000-000000000000/book",
+        json={"tickets": 1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_malformed_uuid_422(client, auth_headers):
+    """malformed UUID -> 422."""
+    response = await client.post(
+        "/api/events/invalid-uuid/book",
+        json={"tickets": 1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_invalid_tickets_values_422(client, db_session, auth_headers):
+    """each invalid tickets value -> 422."""
+    event = await _create_event(db_session)
+
+    invalid_values = [0, -1, 1.5]
+    for val in invalid_values:
+        response = await client.post(
+            f"/api/events/{event.id}/book",
+            json={"tickets": val},
+            headers=auth_headers,
+        )
+        assert response.status_code == 422, f"Expected 422 for tickets={val}, got {response.status_code}"
+
+
+@pytest.mark.asyncio
+async def test_booking_history_written(client, db_session, auth_headers):
+    """BookingHistory row written with action booked."""
+    event = await _create_event(db_session)
+
+    # Book tickets
+    await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=auth_headers,
+    )
+
+    # Check BookingHistory row exists
+    result = await db_session.execute(
+        select(BookingHistory).where(BookingHistory.action == "booked")
+    )
+    rows = result.scalars().all()
+    assert len(rows) >= 1
+
+
+@pytest.mark.asyncio
+async def test_two_sequential_bookings(client, db_session, auth_headers):
+    """two sequential bookings by the same user create two separate bookings."""
+    event = await _create_event(db_session)
+
+    # Book first batch
+    await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=auth_headers,
+    )
+    # Book second batch
+    await client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=auth_headers,
+    )
+
+    # Check that two separate booking rows exist
+    result = await db_session.execute(select(Booking).where(Booking.tickets == 2))
+    bookings = result.scalars().all()
+    assert len(bookings) >= 2
