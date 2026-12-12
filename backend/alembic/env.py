@@ -23,8 +23,15 @@ target_metadata = Base.metadata
 # Get database URL from environment or config
 # For alembic, we can use the DATABASE_URL from environment or fall back to config
 database_url = os.getenv("DATABASE_URL") or config.get_main_option("sqlalchemy.url")
+
+# Managed providers pass sslmode=require; asyncpg needs it as a connect argument.
+from app.core.database import build_engine_options  # noqa: E402
+
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    clean_url, connect_args = build_engine_options(database_url)
+    config.set_main_option("sqlalchemy.url", clean_url)
+    if connect_args:
+        config.attributes["connect_args"] = connect_args
 
 
 def run_migrations_offline() -> None:
@@ -49,6 +56,7 @@ def run_migrations_online() -> None:
     connectable = create_async_engine(
         config.get_main_option("sqlalchemy.url"),
         poolclass=pool.NullPool,
+        connect_args=config.attributes.get("connect_args", {}),
     )
 
     async def run_async_migrations():
