@@ -75,6 +75,9 @@ class EventOut(BaseModel):
     @classmethod
     def from_event(cls, event) -> "EventOut":
         now = datetime.now(timezone.utc)
+        starts_at = event.starts_at
+        if starts_at.tzinfo is None:
+            starts_at = starts_at.replace(tzinfo=timezone.utc)
         return cls(
             id=event.id,
             event_code=event.event_code,
@@ -86,7 +89,7 @@ class EventOut(BaseModel):
             total_seats=event.total_seats,
             seats_available=event.seats_available,
             is_sold_out=event.seats_available == 0,
-            has_started=event.starts_at <= now,
+            has_started=starts_at <= now,
         )
 
 
