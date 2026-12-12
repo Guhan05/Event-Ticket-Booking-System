@@ -398,26 +398,32 @@ async def test_bookings_me_newest_first(client, db_session, auth_headers):
     event = await _create_event(db_session, user_id)
 
     # Book first
-    await client.post(
+    booking1_response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 1},
         headers=headers,
     )
+    booking1_id = booking1_response.json()["id"]
+
     # Small delay to ensure different timestamps
     import asyncio
-    await asyncio.sleep(0.01)
+    await asyncio.sleep(0.1)
     # Book second
-    await client.post(
+    booking2_response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 1},
         headers=headers,
     )
+    booking2_id = booking2_response.json()["id"]
 
     response = await client.get("/api/bookings/me", headers=headers)
     assert response.status_code == 200
     data = response.json()
     ids = [item["id"] for item in data["items"]]
-    assert ids == sorted(ids, reverse=True)
+    assert booking1_id in ids
+    assert booking2_id in ids
+    # Newest booking should be first
+    assert ids[0] == booking2_id
 
 
 @pytest.mark.asyncio
