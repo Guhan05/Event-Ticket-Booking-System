@@ -31,8 +31,8 @@ async def client(db_session):
 
 
 @pytest_asyncio.fixture(scope="function")
-async def auth_headers(client):
-    """Register a user and return auth headers with access token."""
+async def auth_headers(client, db_session):
+    """Register a user and return (auth_headers, user_id)."""
     await client.post("/api/auth/register", json={
         "email": "booker@example.com",
         "password": "SecurePass123!",
@@ -43,10 +43,17 @@ async def auth_headers(client):
         "password": "SecurePass123!"
     })
     access_token = login_response.json()["access_token"]
-    return {"Authorization": f"Bearer {access_token}"}
+    # Look up user_id from database
+    from app.models.user import User
+    result = await db_session.execute(
+        select(User).where(User.email == "booker@example.com")
+    )
+    user = result.scalar_one_or_none()
+    user_id = user.id
+    return {"Authorization": f"Bearer {access_token}"}, user_id
 
 
-async def _create_event(session, event_code="EVT100", starts_at=None,
+async def _create_event(session, created_by, event_code="EVT100", starts_at=None,
                          ticket_price=Decimal("20.00"), total_seats=50):
     """Helper to create an event in the database."""
     from app.core.datetime import utc_now
@@ -61,7 +68,7 @@ async def _create_event(session, event_code="EVT100", starts_at=None,
         ticket_price=ticket_price,
         total_seats=total_seats,
         seats_available=total_seats,
-        created_by=uuid.uuid4(),
+        created_by=created_by,
     )
     session.add(event)
     await session.flush()
@@ -72,12 +79,13 @@ async def _create_event(session, event_code="EVT100", starts_at=None,
 @pytest.mark.asyncio
 async def test_booking_success_201(client, db_session, auth_headers):
     """Booking success: 201, response has id/event_id/tickets/price/total_price; seats_available decreased."""
-    event = await _create_event(db_session)
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
 
     response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 2},
-        headers=auth_headers,
+        headers=headers,
     )
 
     assert response.status_code == 201
@@ -98,13 +106,14 @@ async def test_booking_success_201(client, db_session, auth_headers):
 @pytest.mark.asyncio
 async def test_price_snapshot(client, db_session, auth_headers):
     """price snapshot: change the event price afterwards, the booking keeps the old price."""
-    event = await _create_event(db_session)
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
 
     # Book 1 ticket
     response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 1},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 201
 
@@ -118,7 +127,7 @@ async def test_price_snapshot(client, db_session, auth_headers):
     response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 1},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 201
 
@@ -126,12 +135,13 @@ async def test_price_snapshot(client, db_session, auth_headers):
 @pytest.mark.asyncio
 async def test_total_price_math(client, db_session, auth_headers):
     """total_price math: 19.99 x 3 = 59.97 exactly with Decimal."""
-    event = await _create_event(db_session, ticket_price=Decimal("19.99"))
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id, ticket_price=Decimal("19.99"))
 
     response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 3},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 201
     data = response.json()
@@ -142,13 +152,14 @@ async def test_total_price_math(client, db_session, auth_headers):
 @pytest.mark.asyncio
 async def test_overselling_impossible(client, db_session, auth_headers):
     """tickets > seats_available -> 409 INSUFFICIENT_INVENTORY, seats unchanged, no booking row."""
-    event = await _create_event(db_session)
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
 
     # Book all available seats first
     response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": event.seats_available},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 201
 
@@ -156,7 +167,7 @@ async def test_overselling_impossible(client, db_session, auth_headers):
     response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 1},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 409
     assert "INSUFFICIENT_INVENTORY" in response.json()["error"]["code"]
@@ -169,13 +180,14 @@ async def test_overselling_impossible(client, db_session, auth_headers):
 @pytest.mark.asyncio
 async def test_exact_seats_available(client, db_session, auth_headers):
     """tickets == seats_available -> succeeds, seats 0; next booking -> 409."""
-    event = await _create_event(db_session)
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
 
     # Book all available seats
     response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": event.seats_available},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 201
 
@@ -183,7 +195,7 @@ async def test_exact_seats_available(client, db_session, auth_headers):
     response = await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 1},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 409
     assert "INSUFFICIENT_INVENTORY" in response.json()["error"]["code"]
@@ -196,6 +208,7 @@ async def test_exact_seats_available(client, db_session, auth_headers):
 @pytest.mark.asyncio
 async def test_past_event_409(client, db_session, auth_headers):
     """past event (insert directly with a past starts_at) -> 409 EVENT_ALREADY_STARTED."""
+    headers, user_id = auth_headers
     from app.core.datetime import utc_now
     past_event = Event(
         event_code="PVT001",
@@ -206,7 +219,7 @@ async def test_past_event_409(client, db_session, auth_headers):
         ticket_price=Decimal("20.00"),
         total_seats=50,
         seats_available=50,
-        created_by=uuid.uuid4(),
+        created_by=user_id,
     )
     db_session.add(past_event)
     await db_session.flush()
@@ -215,7 +228,7 @@ async def test_past_event_409(client, db_session, auth_headers):
     response = await client.post(
         f"/api/events/{past_event.id}/book",
         json={"tickets": 1},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 409
     assert "EVENT_ALREADY_STARTED" in response.json()["error"]["code"]
@@ -224,10 +237,11 @@ async def test_past_event_409(client, db_session, auth_headers):
 @pytest.mark.asyncio
 async def test_unknown_event_id_404(client, auth_headers):
     """unknown event id -> 404."""
+    headers, _ = auth_headers
     response = await client.post(
         "/api/events/00000000-0000-0000-0000-000000000000/book",
         json={"tickets": 1},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 404
 
@@ -235,10 +249,11 @@ async def test_unknown_event_id_404(client, auth_headers):
 @pytest.mark.asyncio
 async def test_malformed_uuid_422(client, auth_headers):
     """malformed UUID -> 422."""
+    headers, _ = auth_headers
     response = await client.post(
         "/api/events/invalid-uuid/book",
         json={"tickets": 1},
-        headers=auth_headers,
+        headers=headers,
     )
     assert response.status_code == 422
 
@@ -246,14 +261,15 @@ async def test_malformed_uuid_422(client, auth_headers):
 @pytest.mark.asyncio
 async def test_invalid_tickets_values_422(client, db_session, auth_headers):
     """each invalid tickets value -> 422."""
-    event = await _create_event(db_session)
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
 
     invalid_values = [0, -1, 1.5]
     for val in invalid_values:
         response = await client.post(
             f"/api/events/{event.id}/book",
             json={"tickets": val},
-            headers=auth_headers,
+            headers=headers,
         )
         assert response.status_code == 422, f"Expected 422 for tickets={val}, got {response.status_code}"
 
@@ -261,13 +277,14 @@ async def test_invalid_tickets_values_422(client, db_session, auth_headers):
 @pytest.mark.asyncio
 async def test_booking_history_written(client, db_session, auth_headers):
     """BookingHistory row written with action booked."""
-    event = await _create_event(db_session)
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
 
     # Book tickets
     await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 2},
-        headers=auth_headers,
+        headers=headers,
     )
 
     # Check BookingHistory row exists
@@ -281,19 +298,20 @@ async def test_booking_history_written(client, db_session, auth_headers):
 @pytest.mark.asyncio
 async def test_two_sequential_bookings(client, db_session, auth_headers):
     """two sequential bookings by the same user create two separate bookings."""
-    event = await _create_event(db_session)
+    headers, user_id = auth_headers
+    event = await _create_event(db_session, user_id)
 
     # Book first batch
     await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 2},
-        headers=auth_headers,
+        headers=headers,
     )
     # Book second batch
     await client.post(
         f"/api/events/{event.id}/book",
         json={"tickets": 2},
-        headers=auth_headers,
+        headers=headers,
     )
 
     # Check that two separate booking rows exist
