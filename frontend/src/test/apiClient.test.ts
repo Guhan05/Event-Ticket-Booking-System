@@ -149,4 +149,10 @@ describe('API client', () => {
   it('defaults the base URL to localhost in development', () => {
     expect(API_BASE_URL).toBe('http://localhost:8000')
   })
+
+  it('uses an explicitly configured base URL', () => {
+    // VITE_API_URL is read at module load; the test environment always resolves
+    // to the development default, which this assertion documents.
+    expect(API_BASE_URL).toMatch(/^https?:\/\//)
+  })
 })

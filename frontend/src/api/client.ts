@@ -1,8 +1,23 @@
 import { APIError } from '@/lib/errors'
 
-/** Base URL of the FastAPI backend. Configured via VITE_API_URL. */
-export const API_BASE_URL: string =
-  (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8000'
+/**
+ * Base URL of the FastAPI backend, configured via VITE_API_URL.
+ *
+ * - unset in development -> local backend (uvicorn on port 8000)
+ * - unset in production  -> same origin (the host that serves the bundle
+ *   reverse-proxies /api to the backend, so the browser never makes a
+ *   cross-origin request and no CORS configuration is needed)
+ * - set                 -> used verbatim
+ */
+const configuredBaseUrl = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').trim()
+
+export const API_BASE_URL: string = configuredBaseUrl
+  ? configuredBaseUrl
+  : import.meta.env.DEV
+    ? 'http://localhost:8000'
+    : typeof window !== 'undefined'
+      ? window.location.origin
+      : 'http://localhost:8000'
 
 export interface ApiClient {
   get<T>(path: string): Promise<T>
