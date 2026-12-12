@@ -1,20 +1,25 @@
 """Events routes."""
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
+import uuid
 from typing import Optional
 from datetime import datetime
 from app.core.database import get_db
 from app.schemas.event import EventCreate, EventUpdate, EventOut, PaginatedEvents
+from app.schemas.booking import BookingCreate, BookingOut
 from app.services.event_service import EventService
+from app.services.booking_service import BookingService
 from app.repositories.event_repo import EventRepository
-from app.api.deps import get_current_user, require_admin
+from app.repositories.booking_repo import BookingRepository
+from app.core.clock import Clock
+from app.api.deps import get_clock, get_current_user, require_admin
 from app.models.event import EventCategory
 
 router = APIRouter()
 
 
-def get_event_service(db: AsyncSession = Depends(get_db)) -> EventService:
-    return EventService(EventRepository(db))
+def get_event_service(db: AsyncSession = Depends(get_db), clock: Clock = Depends(get_clock)) -> EventService:
+    return EventService(EventRepository(db), clock)
 
 
 @router.post("", response_model=EventOut, status_code=status.HTTP_201_CREATED)
@@ -88,3 +93,26 @@ async def delete_event(
     """Delete an event (admin only)."""
     await service.delete_event(event_id)
     return None
+
+
+@router.post("/{event_id}/book", response_model=BookingOut, status_code=status.HTTP_201_CREATED)
+async def book_tickets(
+    event_id: uuid.UUID,
+    booking_data: BookingCreate,
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    clock: Clock = Depends(get_clock),
+):
+    """Book tickets for an event (any authenticated user)."""
+    booking_service = BookingService(
+        BookingRepository(db),
+        EventRepository(db),
+        db,
+        clock,
+    )
+    booking = await booking_service.book_tickets(
+        event_id=str(event_id),
+        tickets=booking_data.tickets,
+        user_id=current_user.id,
+    )
+    return booking
