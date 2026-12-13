@@ -281,6 +281,7 @@ All responses use a standard error envelope:
 | `POST` | `/api/auth/register` | - | Creates a user (201). `ADMIN_BOOTSTRAP_EMAIL` becomes admin |
 | `POST` | `/api/auth/login` | - | Returns `access_token`, `token_type`, `expires_in`; sets a refresh cookie |
 | `GET` | `/api/auth/me` | Bearer | Current user profile |
+| `POST` | `/api/auth/change-password` | Bearer | Change your password (`current_password` + `new_password`, strength policy, must differ) |
 | `GET` | `/api/auth/admin-only` | Admin | Admin guard probe |
 | `POST` | `/api/events` | Admin | Create event (201); unique `event_code`, future `starts_at` |
 | `GET` | `/api/events` | Bearer | Upcoming events, paginated, sortable |

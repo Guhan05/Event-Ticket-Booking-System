@@ -32,6 +32,7 @@ tests/           unit + integration tests
 | `POST` | `/api/auth/register` | - | creates a user; `ADMIN_BOOTSTRAP_EMAIL` becomes admin |
 | `POST` | `/api/auth/login` | - | access + refresh tokens |
 | `GET` | `/api/auth/me` | Bearer | profile |
+| `POST` | `/api/auth/change-password` | Bearer | change own password (requires the current one) |
 | `GET` | `/api/auth/admin-only` | Admin | admin probe |
 | `POST` | `/api/events` | Admin | create |
 | `GET` | `/api/events` | Bearer | upcoming, paginated, sortable |

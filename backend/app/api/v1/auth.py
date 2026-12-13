@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
-from app.schemas.user import UserCreate, UserLogin, UserOut, TokenPair
+from app.schemas.user import UserCreate, UserLogin, PasswordChange, UserOut, TokenPair
 from app.services.auth_service import AuthService
 from app.repositories.user_repo import UserRepository
 from app.api.deps import get_current_user, require_admin
@@ -43,6 +43,21 @@ async def login(
 async def get_current_user_info(current_user = Depends(get_current_user)):
     """Get current user profile."""
     return current_user
+
+
+@router.post("/change-password", response_model=UserOut)
+async def change_password(
+    passwords: PasswordChange,
+    service: AuthService = Depends(get_auth_service),
+    current_user = Depends(get_current_user),
+):
+    """Change the password of the authenticated user.
+
+    Requires the current password, so a stolen access token alone is not
+    enough to take over an account. The new password must be different from
+    the current one and satisfy the same strength policy as registration.
+    """
+    return await service.change_password(current_user.id, passwords)
 
 
 @router.get("/admin-only", response_model=UserOut)

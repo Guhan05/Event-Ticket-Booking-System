@@ -22,3 +22,9 @@ class UserRepository:
     async def get_by_id(self, user_id: UUID) -> User | None:
         result = await self.db.execute(select(User).where(User.id == user_id))
         return result.scalar_one_or_none()
+
+    async def update(self, user: User) -> User:
+        """Flush pending changes (e.g. a new password hash) and refresh."""
+        await self.db.flush()
+        await self.db.refresh(user)
+        return user

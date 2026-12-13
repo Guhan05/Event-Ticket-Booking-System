@@ -1,11 +1,11 @@
 """Auth service."""
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
-from app.schemas.user import UserCreate, UserLogin, UserOut, TokenPair
+from app.schemas.user import UserCreate, UserLogin, PasswordChange, UserOut, TokenPair
 from app.models.user import User, UserRole
 from app.repositories.user_repo import UserRepository
 from app.core.security import hash_password, verify_password, create_access_token, create_refresh_token
-from app.core.exceptions import EmailExistsError, InvalidCredentialsError
+from app.core.exceptions import EmailExistsError, InvalidCredentialsError, ValidationError
 from app.core.config import get_settings
 
 
@@ -45,6 +45,31 @@ class AuthService:
             refresh_token=refresh_token,
             expires_in=self.settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         )
+
+    async def change_password(self, user_id, data: PasswordChange) -> UserOut:
+        """Change the password of an authenticated user.
+
+        Rules:
+        - the user must exist (404)
+        - the current password must match (401 INVALID_CREDENTIALS)
+        - the new password must differ from the current one (422)
+        - the new password must satisfy the shared strength policy (422, schema)
+        - the new hash is stored in the same request transaction
+        """
+        user = await self.user_repo.get_by_id(user_id)
+        if not user:
+            from app.core.exceptions import NotFoundError
+            raise NotFoundError("User not found")
+
+        if not verify_password(data.current_password, user.hashed_password):
+            raise InvalidCredentialsError()
+
+        if verify_password(data.new_password, user.hashed_password):
+            raise ValidationError("New password must be different from the current password")
+
+        user.hashed_password = hash_password(data.new_password)
+        await self.user_repo.update(user)
+        return UserOut.model_validate(user)
 
     def _create_access_token(self, user) -> str:
         from app.core.security import create_access_token
