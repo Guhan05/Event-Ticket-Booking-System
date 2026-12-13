@@ -127,3 +127,33 @@ docker compose up --build
 
 Use it to rehearse the production flow (migrations at start-up, SPA fallback,
 CORS against the container frontend origin) without touching the cloud.
+## Verification performed (13 December 2026)
+
+| Check | Result |
+| ----- | ------ |
+| `https://eventbooker-api.onrender.com/health` | `200 {"status":"ok"}` |
+| Frontend `/`, `/dashboard`, `/bookings` (SPA fallback) | `200` |
+| Frontend `/health` (proxied to the backend) | `200 {"status":"ok"}` |
+| `POST /api/auth/register` through the proxy | `201` (row created in the Neon database) |
+| `GET /api/events/search` without a token | `401 UNAUTHORIZED` envelope |
+| Browser: login as a normal user | dashboard renders the event list from the API |
+| Browser: event detail page | name, venue, price, seats, availability |
+| Browser: book 2 tickets | confirmation with reference and total; seats 100 -> 98 |
+| Browser: My Bookings | event details, status badge, cancel button |
+| Browser: cancel booking | status `cancelled`, seats restored 98 -> 100 |
+| Browser: admin login -> `/admin` | event table (past and future) and create-event modal |
+| Backend migrations | `alembic upgrade head` runs in the container start command; schema present in Neon |
+
+Notes from the deployment session:
+
+- Render's free web service sleeps after inactivity; the first request after a
+  sleep takes up to a minute (`{"status":"ok"}` eventually returns).
+- Neon hands out `?sslmode=require&channel_binding=require`; the backend
+  converts that into an asyncpg SSL connect argument
+  (`app/core/database.build_engine_options`, covered by
+  `backend/tests/unit/test_database.py`).
+- Render reads `DATABASE_URL` from the service environment, not from the
+  repository `.env`; `docker-compose.yml` pins its own container-network URL so
+  a host-level `.env` cannot leak into the container.
+- Vercel requires an email confirmation the first time a project is created
+  from a new session; the project is created by the account owner.
