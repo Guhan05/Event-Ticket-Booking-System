@@ -78,68 +78,97 @@ backend and **React + Vite + TypeScript + Tailwind** on the frontend.
 
 ## Architecture
 
+ 
+### Production deployment
+ 
+```mermaid
+flowchart LR
+  U["Browser"] -->|HTTPS| V["Vercel<br/>React SPA (static)<br/>rewrites /api/* and /health"]
+  V -->|proxied request| R["Render free web service<br/>FastAPI in Docker<br/>alembic upgrade head at start"]
+  R -->|asyncpg over TLS| N[("Neon PostgreSQL")]
 ```
-Browser (React SPA)
-   |  HTTPS, Authorization: Bearer <JWT>
-   v
-FastAPI backend  ------------------------->  PostgreSQL
-  /api/auth/*    users, JWT issue              users, events, bookings,
-  /api/events/*  event CRUD + search            booking_history
-  /api/bookings/* bookings, cancellation
-  /health        health probe                 Alembic migrations run at
-                                              container start-up
+ 
+`frontend/vercel.json` rewrites `/api/*` and `/health` to the Render service, and the
+production bundle calls the API on its own origin when `VITE_API_URL` is unset, so the
+browser only talks to the origin that served the page. `CORS_ORIGINS` on the backend is
+still enforced for direct cross-origin calls.
+ 
+### Local Docker Compose stack
+ 
+```mermaid
+flowchart LR
+  B["Browser"] -->|"http://localhost:8080"| F["nginx<br/>React build"]
+  B -->|"http://localhost:8000 (VITE_API_URL)"| A["FastAPI<br/>alembic upgrade head at start"]
+  A --> P[("PostgreSQL 16<br/>port 5432")]
 ```
-
-Layers on the backend: **API routes** â†’ **services** (business rules) â†’
-**repositories** (data access) â†’ **SQLAlchemy models**. Dependencies (database
-session, clock) are injected so tests can substitute a fake clock.
-
-Transactions: every request runs inside `session.begin()`; booking and
-cancellation use row-level locking (`SELECT ... FOR UPDATE`) plus atomic
-conditional `UPDATE` statements, and the whole operation commits or rolls back
-as one unit.
-
+ 
+By default the compose frontend is built with `VITE_API_URL=http://localhost:8000`, so
+the browser calls the backend directly. The nginx config also proxies `/api` to the
+backend service for builds that use the same origin.
+ 
+### Backend layers
+ 
+API routes -> services (business rules) -> repositories (SQL) -> SQLAlchemy models.
+Routers stay thin, services never commit, and dependencies (database session, clock) are
+injected, so tests can replace the clock to check time-based rules.
+ 
+### Transactions and concurrency
+ 
+- Each request runs in one transaction (`session.begin()`); it commits on success and rolls back on error.
+- **Booking** reduces seats with one conditional statement:
+  `UPDATE events SET seats_available = seats_available - :n WHERE id = :id AND seats_available >= :n AND starts_at > :now RETURNING ...`.
+  Two buyers can never both take the last seat.
+- **Cancellation** locks the booking row (`SELECT ... FOR UPDATE`) before restoring seats, so cancelling the same booking twice at the same moment restores the seats only once.
+- A concurrency test fires 20 simultaneous bookings at a 10-seat event and expects exactly 10 to succeed.
+ 
 ---
 
 ## Repository structure
 
 ```
-.
-â”œâ”€â”€ backend/
-â”‚   â”œâ”€â”€ app/
-â”‚   â”‚   â”œâ”€â”€ api/v1/          # auth, events, bookings, health routes
-â”‚   â”‚   â”œâ”€â”€ core/            # config, database, security, clock, exceptions
-â”‚   â”‚   â”œâ”€â”€ models/          # SQLAlchemy models
-â”‚   â”‚   â”œâ”€â”€ repositories/    # data access
-â”‚   â”‚   â”œâ”€â”€ schemas/         # Pydantic request/response models
-â”‚   â”‚   â”œâ”€â”€ services/        # business logic
-â”‚   â”‚   â””â”€â”€ main.py          # FastAPI app factory
-â”‚   â”œâ”€â”€ alembic/             # migrations
-â”‚   â”œâ”€â”€ tests/               # unit + integration tests
-â”‚   â”œâ”€â”€ Dockerfile
-â”‚   â””â”€â”€ pyproject.toml
-â”œâ”€â”€ frontend/
-â”‚   â”œâ”€â”€ src/
-â”‚   â”‚   â”œâ”€â”€ api/             # typed fetch client
-â”‚   â”‚   â”œâ”€â”€ components/      # Navbar, EventCard, SearchBar, BookingModal
-â”‚   â”‚   â”œâ”€â”€ components/ui/   # design-system components
-â”‚   â”‚   â”œâ”€â”€ context/         # AuthContext (token, user, api client)
-â”‚   â”‚   â”œâ”€â”€ lib/             # validation, formatting, query building
-â”‚   â”‚   â”œâ”€â”€ pages/           # Login, Register, Dashboard, EventDetails, ...
-â”‚   â”‚   â””â”€â”€ types.ts         # API models
-â”‚   â”œâ”€â”€ Dockerfile
-â”‚   â”œâ”€â”€ nginx.conf
-â”‚   â””â”€â”€ package.json
-â”œâ”€â”€ docs/
-â”‚   â”œâ”€â”€ DEPLOYMENT.md        # free-tier deployment runbook
-â”‚   â””â”€â”€ AI_TRANSPARENCY.md
-â”œâ”€â”€ prompts/                 # original AI session exports
-â”œâ”€â”€ docker-compose.yml
-â”œâ”€â”€ render.yaml              # Render blueprint (backend)
-â”œâ”€â”€ vercel.json / netlify.toml
-â””â”€â”€ .github/workflows/ci.yml
 ```
-
+.
+|-- backend/
+|   |-- app/
+|   |   |-- api/v1/          auth, events, bookings and health routes
+|   |   |-- core/            config, database, security, clock, exceptions
+|   |   |-- models/          SQLAlchemy models
+|   |   |-- repositories/    data access (SQL)
+|   |   |-- schemas/         Pydantic request/response models
+|   |   |-- services/        business rules
+|   |   |-- utils/
+|   |   `-- main.py          FastAPI application
+|   |-- alembic/versions/    database migrations
+|   |-- tests/
+|   |   |-- unit/
+|   |   `-- integration/     tests against real PostgreSQL (Testcontainers)
+|   |-- Dockerfile
+|   `-- pyproject.toml
+|-- frontend/
+|   |-- src/
+|   |   |-- api/             typed fetch client
+|   |   |-- components/      app components; components/ui = reusable UI kit
+|   |   |-- context/         AuthContext
+|   |   |-- lib/             validation, formatting, query building
+|   |   |-- pages/           Login, Register, Dashboard, Bookings, Admin, ...
+|   |   `-- test/            Vitest tests
+|   |-- vercel.json          Vercel config (SPA fallback and API proxy)
+|   |-- Dockerfile
+|   |-- nginx.conf
+|   `-- package.json
+|-- docs/
+|   |-- DEPLOYMENT.md        deployment runbook
+|   `-- AI_TRANSPARENCY.md   AI usage record
+|-- prompts/                 AI chat history
+|-- .github/workflows/ci.yml CI: backend pytest, frontend lint/type check/tests/build
+|-- docker-compose.yml       local stack: PostgreSQL + backend + frontend
+|-- render.yaml              Render blueprint for the backend
+|-- netlify.toml             alternative frontend config (not used by the live site)
+|-- .env.example
+`-- AGENTS.md                rules given to the AI coding agent
+```
+ 
+---
 ---
 
 ## Prerequisites
