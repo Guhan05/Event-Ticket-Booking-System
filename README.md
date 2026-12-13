@@ -1,4 +1,4 @@
-# Event Ticket Booking System
+﻿# Event Ticket Booking System
 
 A full-stack event ticketing application: browse events, book tickets, manage
 bookings, and administer events. Built with **FastAPI + PostgreSQL** on the
@@ -90,8 +90,8 @@ FastAPI backend  ------------------------->  PostgreSQL
                                               container start-up
 ```
 
-Layers on the backend: **API routes** → **services** (business rules) →
-**repositories** (data access) → **SQLAlchemy models**. Dependencies (database
+Layers on the backend: **API routes** â†’ **services** (business rules) â†’
+**repositories** (data access) â†’ **SQLAlchemy models**. Dependencies (database
 session, clock) are injected so tests can substitute a fake clock.
 
 Transactions: every request runs inside `session.begin()`; booking and
@@ -105,39 +105,39 @@ as one unit.
 
 ```
 .
-├── backend/
-│   ├── app/
-│   │   ├── api/v1/          # auth, events, bookings, health routes
-│   │   ├── core/            # config, database, security, clock, exceptions
-│   │   ├── models/          # SQLAlchemy models
-│   │   ├── repositories/    # data access
-│   │   ├── schemas/         # Pydantic request/response models
-│   │   ├── services/        # business logic
-│   │   └── main.py          # FastAPI app factory
-│   ├── alembic/             # migrations
-│   ├── tests/               # unit + integration tests
-│   ├── Dockerfile
-│   └── pyproject.toml
-├── frontend/
-│   ├── src/
-│   │   ├── api/             # typed fetch client
-│   │   ├── components/      # Navbar, EventCard, SearchBar, BookingModal
-│   │   ├── components/ui/   # design-system components
-│   │   ├── context/         # AuthContext (token, user, api client)
-│   │   ├── lib/             # validation, formatting, query building
-│   │   ├── pages/           # Login, Register, Dashboard, EventDetails, ...
-│   │   └── types.ts         # API models
-│   ├── Dockerfile
-│   ├── nginx.conf
-│   └── package.json
-├── docs/
-│   ├── DEPLOYMENT.md        # free-tier deployment runbook
-│   └── AI_TRANSPARENCY.md
-├── prompts/                 # original AI session exports
-├── docker-compose.yml
-├── render.yaml              # Render blueprint (backend)
-├── vercel.json / netlify.toml
-└── .github/workflows/ci.yml
+â”œâ”€â”€ backend/
+â”‚   â”œâ”€â”€ app/
+â”‚   â”‚   â”œâ”€â”€ api/v1/          # auth, events, bookings, health routes
+â”‚   â”‚   â”œâ”€â”€ core/            # config, database, security, clock, exceptions
+â”‚   â”‚   â”œâ”€â”€ models/          # SQLAlchemy models
+â”‚   â”‚   â”œâ”€â”€ repositories/    # data access
+â”‚   â”‚   â”œâ”€â”€ schemas/         # Pydantic request/response models
+â”‚   â”‚   â”œâ”€â”€ services/        # business logic
+â”‚   â”‚   â””â”€â”€ main.py          # FastAPI app factory
+â”‚   â”œâ”€â”€ alembic/             # migrations
+â”‚   â”œâ”€â”€ tests/               # unit + integration tests
+â”‚   â”œâ”€â”€ Dockerfile
+â”‚   â””â”€â”€ pyproject.toml
+â”œâ”€â”€ frontend/
+â”‚   â”œâ”€â”€ src/
+â”‚   â”‚   â”œâ”€â”€ api/             # typed fetch client
+â”‚   â”‚   â”œâ”€â”€ components/      # Navbar, EventCard, SearchBar, BookingModal
+â”‚   â”‚   â”œâ”€â”€ components/ui/   # design-system components
+â”‚   â”‚   â”œâ”€â”€ context/         # AuthContext (token, user, api client)
+â”‚   â”‚   â”œâ”€â”€ lib/             # validation, formatting, query building
+â”‚   â”‚   â”œâ”€â”€ pages/           # Login, Register, Dashboard, EventDetails, ...
+â”‚   â”‚   â””â”€â”€ types.ts         # API models
+â”‚   â”œâ”€â”€ Dockerfile
+â”‚   â”œâ”€â”€ nginx.conf
+â”‚   â””â”€â”€ package.json
+â”œâ”€â”€ docs/
+â”‚   â”œâ”€â”€ DEPLOYMENT.md        # free-tier deployment runbook
+â”‚   â””â”€â”€ AI_TRANSPARENCY.md
+â”œâ”€â”€ prompts/                 # original AI session exports
+â”œâ”€â”€ docker-compose.yml
+â”œâ”€â”€ render.yaml              # Render blueprint (backend)
+â”œâ”€â”€ vercel.json / netlify.toml
+â””â”€â”€ .github/workflows/ci.yml
 ```
 
 ---
@@ -272,14 +272,14 @@ uses to render My Bookings):
 
 ```json
 {
-  "id": "5c3ccd8f-…",
-  "event_id": "…",
+  "id": "5c3ccd8f-â€¦",
+  "event_id": "â€¦",
   "tickets": 2,
   "ticket_price_at_booking": "59.99",
   "total_price": "119.98",
   "status": "confirmed",
   "cancelled_at": null,
-  "event": { "name": "Rock Night", "venue": "Wembley Arena", "…": "…" },
+  "event": { "name": "Rock Night", "venue": "Wembley Arena", "â€¦": "â€¦" },
   "can_cancel": true
 }
 ```
@@ -306,35 +306,26 @@ environment variables each service needs, and the free-tier limitations.
 - Admin role is assigned implicitly through `ADMIN_BOOTSTRAP_EMAIL`; there is
   no UI to promote an existing user.
 
+
 ---
 
-## AI transparency
-
-This project was built with OpenCode using the NVIDIA **Step 5 Preview** model.
-The original session exports are kept in [`prompts/`](prompts/) and summarised
-in [`docs/AI_TRANSPARENCY.md`](docs/AI_TRANSPARENCY.md).
 ## Live deployment
 
-| Component | Provider | URL |
-| --------- | -------- | --- |
-| Frontend  | Vercel (Hobby, free) | https://event-ticket-booking-system-dlk2.vercel.app |
-| Backend   | Render (free web service, Docker) | https://eventbooker-api.onrender.com |
-| PostgreSQL| Neon (free plan, direct endpoint) | `ep-flat-rice-bd7440i0.c-8.us-east-2.aws.neon.tech` |
+| Component | Provider (free tier) | URL |
+| --------- | -------------------- | --- |
+| Frontend  | Vercel Hobby         | https://event-ticket-booking-system-qf97.vercel.app |
+| Backend   | Render free web service (Docker) | https://eventbooker-api.onrender.com |
+| PostgreSQL| Neon free plan (direct endpoint) | `ep-flat-rice-bd7440i0.c-8.us-east-2.aws.neon.tech` |
 
-The backend health endpoint returns `{"status":"ok"}` and running
-`alembic upgrade head` at container start-up created the schema on the Neon
-database. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the exact
+**How the halves connect.** `frontend/vercel.json` reverse-proxies `/api/*` and
+`/health` to the Render service, and the production bundle calls the API on its
+own origin (`window.location.origin`) when `VITE_API_URL` is unset. The browser
+therefore only ever talks to the origin that serves the frontend - no CORS
+negotiation is needed between `*.vercel.app` and `*.onrender.com`.
+`CORS_ORIGINS` on the backend is still enforced for direct cross-origin API
+calls.
+
+The backend container runs `alembic upgrade head` before uvicorn starts, so the
+schema is created on the Neon database at first boot; `/health` returns
+`{"status":"ok"}`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the exact
 environment variables and the steps that were taken.
-
-## Live deployment
-
-| Component | Provider | URL |
-| --------- | -------- | --- |
-| Frontend  | Vercel (Hobby, free) | https://event-ticket-booking-system-dlk2.vercel.app |
-| Backend   | Render (free web service, Docker) | https://eventbooker-api.onrender.com |
-| PostgreSQL| Neon (free plan, direct endpoint) | ep-flat-rice-bd7440i0.c-8.us-east-2.aws.neon.tech |
-
-The backend health endpoint returns {"status":"ok"} and running
-`alembic upgrade head` at container start-up created the schema on the Neon
-database. See docs/DEPLOYMENT.md for the exact environment variables and the
-steps that were taken.
