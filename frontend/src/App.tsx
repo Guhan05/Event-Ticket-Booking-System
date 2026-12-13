@@ -6,6 +6,7 @@ import { Register } from '@/pages/Register'
 import { Dashboard } from '@/pages/Dashboard'
 import { EventDetails } from '@/pages/EventDetails'
 import { Bookings } from '@/pages/Bookings'
+import { ChangePassword } from '@/pages/ChangePassword'
 import { Admin } from '@/pages/Admin'
 import { NotFound } from '@/pages/NotFound'
 import { Navbar } from '@/components/Navbar'
@@ -127,6 +128,16 @@ function App() {
             <RequireAuth>
               <AppLayout>
                 <Bookings />
+              </AppLayout>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/change-password"
+          element={
+            <RequireAuth>
+              <AppLayout>
+                <ChangePassword />
               </AppLayout>
             </RequireAuth>
           }

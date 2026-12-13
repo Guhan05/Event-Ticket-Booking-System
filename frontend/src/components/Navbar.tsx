@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext'
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Events' },
   { to: '/bookings', label: 'My Bookings' },
+  { to: '/change-password', label: 'Password' },
 ]
 
 export function Navbar() {
